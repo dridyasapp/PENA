@@ -13,7 +13,8 @@ Versi ini **offline**: tanpa AI, tanpa server, dan tanpa build. Semua PDF dipros
   - Sinyal dari SR terbaru dan proyeksi rating berikutnya.
   - Kolom simulasi: ubah skor indikator untuk melihat dampaknya ke risk score.
 - **Tab MSCI:**
-  - Tren IAS dengan pita huruf AAA–CCC.
+  - Tren IAS per rating action dengan pita huruf AAA–CCC, ditambah titik indikasi dari WAKIS terbaru.
+  - Riwayat rating action sejak tahun pertama yang tercatat di laporan, ringkasan rating action, dan kontroversi (otomatis jadi penanda di grafik).
   - Cek "huruf vs hitungan IAS", termasuk aturan buffer ±0.1, untuk menandai WAKIS/IAS yang belum update.
   - Tabel key issue dengan label membaik/menurun dan simulasi.
 - **Tab Gap dan rekomendasi:** prioritas perbaikan (Tinggi, Quick win, Sedang, Rendah), potensi dampak ke risk score, dan rekomendasi. Ada juga akurasi proyeksi setelah rating resmi keluar.
@@ -76,8 +77,10 @@ Repo public aman dipakai karena:
 
 - Huruf dari IAS: 0–10 dibagi tujuh bagian sama besar (Exhibit 2).
 - Buffer ±0.1 di setiap batas: huruf lama dipertahankan selama IAS masih di zona buffer (bagian 3.6.3).
-- Bila huruf di laporan tidak sesuai hitungan IAS dan tidak bisa dijelaskan oleh buffer, aplikasi menandainya **"Belum update dari hitungan huruf"**.
-- WAKIS dihitung ulang dari key issue × bobot. IAS proyeksi diperkirakan dari kemiringan WAKIS→IAS dua edisi terakhir, karena batas min/max industri tidak dipublikasikan.
+- IAS = 10 × (WAKIS − minimum industri) / (maksimum − minimum) (Appendix 5). Batas minimum dan maksimum industri dibaca dari tabel "ESG Rating drill down" di laporan.
+- WAKIS = rata-rata tertimbang key issue E dan S ditambah Governance Pillar Score (bobot minimal 33%).
+- Laporan MSCI memuat tiga kolom: rating action sebelumnya, rating action terakhir, dan update laporan terakhir. Menurut catatan di laporan, **WAKIS dinamis** (ikut tanggal update), sedangkan **IAS statis** (ikut tanggal rating). Dari WAKIS terbaru, aplikasi menghitung IAS indikatif dan huruf yang akan didapat bila rating action dilakukan dengan data itu. Kalau berbeda dari huruf di laporan, aplikasi menandainya **"Belum update dari hitungan huruf"**.
+- Akurasi indikasi diuji otomatis begitu rating action berikutnya keluar. Contoh: indikasi dari update 23 Jan 2026 adalah 3.94 (BB), dan rating action 23 Mar 2026 ternyata BB dengan IAS 3.7.
 
 Semua proyeksi adalah **estimasi internal**, bukan nilai resmi lembaga rating.
 
@@ -112,7 +115,7 @@ Jangan menyimpan PDF perusahaan di repo.
 
 ## Keterbatasan versi ini
 
-- **Parser MSCI** belum diuji dengan laporan MSCI asli. Cek hasilnya di tabel ekstraksi, atau isi manual.
+- **Parser MSCI** diuji dengan dua "ESG Ratings Report" Pertamina (update 23 Jan 2026, model 4.3.3, dan 23 Nov 2026, model 5.0.1). Kalau format laporan berubah, cek tabel ekstraksi.
 - **Sinyal otomatis dari SR** saat ini mencakup:
   - cakupan ISO 14001 dan ISO 45001,
   - fatalitas pekerja dan kontraktor,

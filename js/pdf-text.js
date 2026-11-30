@@ -51,18 +51,38 @@ export function itemsToLines(items) {
 
   const lines = [];
   for (const row of rows) {
-    row.items.sort((p, q) => p.x - q.x);
+    // Pecah tiap potongan teks menjadi huruf dengan perkiraan posisi x. Beberapa PDF (misalnya
+    // laporan MSCI) menggambar teks dua kali dengan posisi sedikit bergeser untuk efek tebal;
+    // huruf yang sama di posisi yang hampir sama dibuang supaya tidak tertulis ganda.
+    const glyphs = [];
+    for (const p of row.items) {
+      const n = p.s.length;
+      const cw = n ? Math.max(p.w / n, p.size * 0.2) : p.size * 0.5;
+      for (let i = 0; i < n; i++) glyphs.push({ x: p.x + i * (p.w / Math.max(n, 1)), ch: p.s[i], cw });
+    }
+    glyphs.sort((g, h) => g.x - h.x);
+    const kept = [];
+    for (const g of glyphs) {
+      let dup = false;
+      if (g.ch !== ' ') {
+        for (let k = kept.length - 1; k >= 0 && k >= kept.length - 12; k--) {
+          const q = kept[k];
+          if (g.x - q.x > g.cw * 2) break;
+          if (q.ch === g.ch && Math.abs(q.x - g.x) < Math.min(q.cw, g.cw) * 0.6) { dup = true; break; }
+        }
+      }
+      if (!dup) kept.push(g);
+    }
     let line = '';
     let end = null;
-    for (const p of row.items) {
+    for (const g of kept) {
       if (end !== null) {
-        const gap = p.x - end;
-        const charW = p.s.length ? Math.max(p.w / p.s.length, p.size * 0.35) : p.size * 0.5;
-        if (gap > charW * 2.2) line += '    ';
-        else if (gap > charW * 0.25 && !line.endsWith(' ') && !p.s.startsWith(' ')) line += ' ';
+        const gap = g.x - end;
+        if (gap > g.cw * 2.2) line = line.replace(/ +$/, '') + '    ';
+        else if (gap > g.cw * 0.6 && !line.endsWith(' ') && g.ch !== ' ') line += ' ';
       }
-      line += p.s;
-      end = p.x + p.w;
+      if (!(g.ch === ' ' && line.endsWith(' '))) line += g.ch;
+      end = Math.max(end ?? -Infinity, g.x + g.cw);
     }
     lines.push(line.replace(/\s+$/, ''));
   }

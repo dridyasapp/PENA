@@ -1,8 +1,8 @@
 // Turunan data untuk tampilan dan Excel: edisi terurut, proyeksi, cek huruf, dan daftar prioritas.
 import { project, scoreCategory } from './engine/sustainalytics.js';
 import { buildSignals, pickSr } from './engine/signals.js';
-import { checkConsistency, projectIas, letterFromIas, minScoreOf } from './engine/msci.js';
-import { SUS_IND, genericRecommendation } from './data/dictionary.js';
+import { checkAction, indication, letterFromIas, minScoreOf, letterIndex, iasPerPoint } from './engine/msci.js';
+import { SUS_IND, MSCI_REC, genericRecommendation } from './data/dictionary.js';
 
 export const years = (obj) => Object.keys(obj || {}).map(Number).sort((a, b) => a - b);
 
@@ -29,16 +29,17 @@ export function susModel(p) {
   return { eds, latest, prev, sr, srPrev, signals, proj, targetYear, hasProjection };
 }
 
-export function msciEditions(p) {
-  return years(p.msci).map((y) => p.msci[y]);
-}
+export const byDate = (obj) => Object.values(obj || {}).filter((x) => x && x.date).sort((a, b) => a.date.localeCompare(b.date));
 
 export function msciModel(p) {
-  const eds = msciEditions(p);
-  const checks = eds.map((e, i) => checkConsistency(e, eds[i - 1]));
-  const latest = eds[eds.length - 1] || null;
-  const proj = latest ? projectIas(eds, p.overrides.msci || {}) : null;
-  return { eds, checks, latest, proj, targetYear: latest ? latest.year + 1 : null };
+  const actions = byDate(p.msci);
+  const updates = byDate(p.msciUpdates);
+  const checks = actions.map((a, i) => checkAction(a, actions[i - 1]));
+  const latest = actions[actions.length - 1] || null;
+  const prev = actions[actions.length - 2] || null;
+  const latestUpdate = updates.filter((u) => !latest || u.date >= latest.date).pop() || null;
+  const ind = latestUpdate ? indication(latestUpdate, latest, p.overrides.msci || {}) : null;
+  return { actions, updates, checks, latest, prev, latestUpdate, ind, eds: actions };
 }
 
 /** Simpan snapshot proyeksi agar bisa dibandingkan saat rating resmi keluar. */
@@ -46,10 +47,6 @@ export function snapshotProjections(p) {
   const s = susModel(p);
   if (s.latest && s.hasProjection && !p.sus[s.targetYear]) {
     p.projections.sus[s.targetYear] = { lo: +s.proj.opt.toFixed(2), hi: +s.proj.pes.toFixed(2), mid: +s.proj.mid.toFixed(2), basedOnSr: s.sr ? s.sr.year : null, fromEdition: s.latest.editionYear, savedAt: new Date().toISOString() };
-  }
-  const m = msciModel(p);
-  if (m.latest && m.proj && m.proj.ias != null && m.proj.changed && !p.msci[m.targetYear]) {
-    p.projections.msci[m.targetYear] = { ias: +m.proj.ias.toFixed(2), letter: m.proj.letter, savedAt: new Date().toISOString() };
   }
 }
 
@@ -59,9 +56,14 @@ export function accuracy(p) {
     const pr = p.projections.sus[y], act = p.sus[y];
     if (act && act.score != null) rows.push({ provider: 'Sustainalytics', year: y, projected: `${pr.mid} (${pr.lo}–${pr.hi})`, actual: act.score, diff: +(act.score - pr.mid).toFixed(2), inRange: act.score >= pr.lo - 0.05 && act.score <= pr.hi + 0.05 });
   }
-  for (const y of years(p.projections.msci)) {
-    const pr = p.projections.msci[y], act = p.msci[y];
-    if (act && act.ias != null) rows.push({ provider: 'MSCI', year: y, projected: `${pr.ias} (${pr.letter})`, actual: `${act.ias} (${act.letter || letterFromIas(act.ias)})`, diff: +(act.ias - pr.ias).toFixed(2), inRange: (act.letter || letterFromIas(act.ias)) === pr.letter });
+  const m = msciModel(p);
+  for (const u of m.updates) {
+    const next = m.actions.find((a) => a.date > u.date);
+    const before = m.actions.filter((a) => a.date <= u.date).pop();
+    if (!next || !before) continue;
+    const ind = indication(u, before);
+    if (!ind || ind.ias == null) continue;
+    rows.push({ provider: 'MSCI', year: next.date, projected: `${ind.ias.toFixed(2)} (${ind.letter}) dari update ${u.date}`, actual: `${next.ias ?? '–'} (${next.letter})`, diff: next.ias != null ? +(next.ias - ind.ias).toFixed(2) : null, inRange: ind.letter === next.letter });
   }
   return rows;
 }
@@ -98,11 +100,20 @@ export function gapList(p) {
     }
   }
   const m = msciModel(p);
-  if (m.eds.length >= 2) {
-    const [a, b] = m.eds.slice(-2);
-    for (const ki of b.keyIssues || []) {
-      const prev = (a.keyIssues || []).find((k) => k.name === ki.name);
-      if (prev && ki.score < prev.score) rows.push({ provider: 'MSCI', name: ki.name, meis: [], raw: [ki.score], potential: null, priority: 'Sedang', reason: `Skor turun ${prev.score} → ${ki.score} (${a.year} → ${b.year}).`, rec: 'Tinjau komentar MSCI untuk key issue ini dan tutup kekurangan pengungkapannya.', signal: null });
+  const src = m.latestUpdate || m.latest;
+  if (src && m.latest) {
+    const min = src.min ?? m.latest.min, max = src.max ?? m.latest.max;
+    for (const k of src.keyIssues || []) {
+      if (k.info) continue;
+      const atAction = (m.latest.keyIssues || []).find((x) => x.name === k.name);
+      const d = atAction ? k.score - atAction.score : 0;
+      const below = k.industryAvg != null && k.score < k.industryAvg;
+      if (d >= 0 && !below) continue;
+      const per = iasPerPoint(k.weight, min, max);
+      rows.push({ provider: 'MSCI', name: k.name, meis: [], raw: [k.score], potential: null, potentialText: per != null ? `+${per.toFixed(2)} IAS per +1 poin` : 'Tanpa bobot langsung',
+        priority: d <= -0.3 ? 'Tinggi' : below ? 'Sedang' : 'Rendah',
+        reason: [d < 0 ? `Turun ${Math.abs(d).toFixed(1)} sejak rating action ${m.latest.date}.` : '', below ? `Di bawah rata-rata industri (${k.industryAvg}).` : '', ...(k.notes || [])].filter(Boolean).join(' '),
+        rec: msciRec(k.name), signal: null });
     }
   }
   const order = { Tinggi: 0, 'Quick win': 1, Sedang: 2, Rendah: 3 };
@@ -113,6 +124,10 @@ export function targetStatusSus(p, year, value) {
   const t = p.targets.sus[year];
   if (t == null || value == null) return null;
   return { target: +t, ok: value <= +t, gap: value - t };
+}
+
+export function msciRec(name) {
+  return MSCI_REC[name] || `Tinjau catatan MSCI untuk ${name} dan pastikan data pendukung terbaru ada di SR dan website berikutnya.`;
 }
 
 export function targetStatusMsci(p, year, ias, letter) {

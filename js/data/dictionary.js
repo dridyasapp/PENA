@@ -95,7 +95,21 @@ export const MSCI_KI = {
   'Business Ethics': 'Menilai etika bisnis dan antikorupsi.',
   'Privacy & Data Security': 'Menilai perlindungan data dan keamanan siber.',
   'Supply Chain Labor Standards': 'Menilai standar ketenagakerjaan di rantai pasok.',
-  'Raw Material Sourcing': 'Menilai pengadaan bahan baku yang bertanggung jawab.'
+  'Raw Material Sourcing': 'Menilai pengadaan bahan baku yang bertanggung jawab.',
+  'Governance Pillar': 'Skor tata kelola absolut 0–10 dari pengurangan (deduction) Key Metric Corporate Governance (dewan, remunerasi, kepemilikan, akuntansi) dan Corporate Behavior (etika bisnis, transparansi pajak). Bobot minimal 33%.',
+  'Environmental Pillar': 'Rata-rata tertimbang key issue lingkungan.',
+  'Social Pillar': 'Rata-rata tertimbang key issue sosial.'
+};
+
+export const MSCI_REC = {
+  'Carbon Emissions': 'Ungkap rekam jejak pencapaian target GRK tahun demi tahun dan verifikasi pihak ketiga; MSCI mencatat belum ada bukti track record pencapaian target.',
+  'Biodiversity & Land Use': 'Pertahankan dan publikasikan biodiversity impact assessment per wilayah operasi; pastikan kontroversi lingkungan yang sudah selesai terdokumentasi.',
+  'Toxic Emissions & Waste': 'Ungkap intensitas emisi beracun dan limbah B3 beserta target penurunannya; skor masih di kisaran rata-rata industri.',
+  'Community Relations': 'Pertahankan program pengembangan masyarakat dan kebijakan HAM; skor sudah di posisi teratas.',
+  'Health & Safety': 'Turunkan fatalitas, terutama kontraktor, dan ungkap tren LTIFR/fatality rate per 100.000 pekerja dibanding rata-rata industri.',
+  'Governance Pillar': 'Kurangi deduction Corporate Governance dan Corporate Behavior: komposisi dewan independen, pengawasan etika di tingkat dewan, dan cakupan pelatihan antikorupsi.',
+  'Corporate Governance': 'Perkuat independensi dewan dari manajemen dan ungkap kebijakan pengelolaan intervensi pemerintah sebagai pemegang saham.',
+  'Corporate Behavior': 'Ungkap cakupan pelatihan etika bisnis dan antikorupsi untuk karyawan dan pemasok, serta penyelesaian kontroversi korupsi yang sedang berjalan.'
 };
 
 /** Rekomendasi umum dari kalimat alasan di laporan, bila indikator tidak ada di kamus. */

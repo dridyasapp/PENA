@@ -53,7 +53,7 @@ export function trendChart(opts) {
   let s = `<svg viewBox="0 0 ${W} ${H}" class="chart" role="img" aria-label="${esc(opts.aria || 'Grafik tren')}">`;
   for (const b of bands) {
     s += `<rect x="${L}" y="${y(b.to)}" width="${R - L}" height="${y(b.from) - y(b.to)}" fill="${b.fill}"/>`;
-    s += `<text x="${L + 8}" y="${y(b.from) - 7}" class="band-label">${esc(b.label)}</text>`;
+    s += `<text x="${R - 8}" y="${y(b.from) - 7}" text-anchor="end" class="band-label">${esc(b.label)}</text>`;
   }
   const ticks = opts.kind === 'msci' ? [lo, ...THRESHOLDS.filter((t) => t > lo && t < hi), hi] : Array.from({ length: Math.round((hi - lo) / 5) + 1 }, (_, i) => lo + i * 5);
   for (const t of ticks) s += `<text x="${L - 6}" y="${y(t) + 4}" text-anchor="end" class="tick">${opts.kind === 'msci' ? t.toFixed(2) : t}</text>`;
@@ -65,7 +65,8 @@ export function trendChart(opts) {
     if (!xs.includes(ev.x)) continue;
     const ex = xPos(ev.x);
     s += `<line x1="${ex}" y1="${T}" x2="${ex}" y2="${B}" stroke="#B45309" stroke-dasharray="2 4"/><rect x="${ex - 5}" y="${B - 5}" width="10" height="10" fill="#B45309" transform="rotate(45 ${ex} ${B})"><title>${esc(ev.text)}</title></rect>`;
-    s += `<text x="${ex + 7}" y="${T + 14}" class="event-label">${esc(ev.text.length > 46 ? ev.text.slice(0, 44) + '…' : ev.text)}</text>`;
+    const evRight = ex + 260 > R;
+    s += `<text x="${evRight ? ex - 7 : ex + 7}" y="${T + 14}" text-anchor="${evRight ? 'end' : 'start'}" class="event-label">${esc(ev.text.length > 40 ? ev.text.slice(0, 38) + '…' : ev.text)}</text>`;
   }
   const tg = xs.filter((x) => (opts.targets || {})[x] != null);
   if (tg.length) {
@@ -81,8 +82,11 @@ export function trendChart(opts) {
     s += `<line x1="${xPos(last.x)}" y1="${y(last.value)}" x2="${px}" y2="${y(pr.mid)}" stroke="${c}" stroke-width="2" stroke-dasharray="3 4"/>`;
     if (Math.abs(pr.hi - pr.lo) > 0.01) s += `<line x1="${px}" y1="${y(pr.hi)}" x2="${px}" y2="${y(pr.lo)}" stroke="${c}" stroke-width="2"/><line x1="${px - 6}" y1="${y(pr.hi)}" x2="${px + 6}" y2="${y(pr.hi)}" stroke="${c}" stroke-width="2"/><line x1="${px - 6}" y1="${y(pr.lo)}" x2="${px + 6}" y2="${y(pr.lo)}" stroke="${c}" stroke-width="2"/>`;
     s += `<circle cx="${px}" cy="${y(pr.mid)}" r="6" fill="#FFFFFF" stroke="${c}" stroke-width="2.5"/>`;
-    s += `<text x="${px + 12}" y="${y(pr.mid) - 4}" class="val" fill="${c}">${esc(pr.label)}</text>`;
-    if (pr.range) s += `<text x="${px + 12}" y="${y(pr.mid) + 10}" class="sub-val" fill="${c}">${esc(pr.range)}</text>`;
+    const right = px + 110 > W;
+    const lx = right ? px + 8 : px + 12, anchor = right ? 'end' : 'start';
+    const ly = right ? y(pr.mid) - 26 : y(pr.mid) - 4;
+    s += `<text x="${lx}" y="${ly}" text-anchor="${anchor}" class="val" fill="${c}">${esc(pr.label)}</text>`;
+    if (pr.range) s += `<text x="${lx}" y="${ly + 14}" text-anchor="${anchor}" class="sub-val" fill="${c}">${esc(pr.range)}</text>`;
   }
   P.forEach((p, i) => {
     const last = i === P.length - 1;
@@ -93,7 +97,8 @@ export function trendChart(opts) {
   for (const x of xs) {
     const pt = opts.points.find((p) => p.x === x);
     const isProj = opts.projection && opts.projection.x === x;
-    s += `<text x="${xPos(x)}" y="${B + 18}" text-anchor="middle" class="xlabel${isProj ? ' proj' : ''}">${x}${isProj ? ' · proyeksi' : ''}</text>`;
+    const lab = opts.labels && opts.labels[x] != null ? opts.labels[x] : `${x}${isProj ? ' · proyeksi' : ''}`;
+    s += `<text x="${xPos(x)}" y="${B + 18}" text-anchor="middle" class="xlabel${isProj ? ' proj' : ''}">${esc(lab)}</text>`;
     const sub = isProj ? opts.projection.sub : pt && pt.sub;
     if (sub) s += `<text x="${xPos(x)}" y="${B + 33}" text-anchor="middle" class="xsub">${esc(sub)}</text>`;
   }

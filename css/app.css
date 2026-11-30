@@ -101,12 +101,17 @@ button.trow:hover, button.trow[aria-expanded="true"] { background: #FAF9F7; }
 .trow.total { background: var(--bg); font-weight: 600; }
 .trow.hl { background: #FDF7EC; }
 .mei { grid-template-columns: 2.2fr .9fr .8fr .8fr .8fr 1.6fr .5fr; }
-.chk { grid-template-columns: .5fr .8fr .6fr .9fr .7fr 3.4fr; align-items: start; }
+.chk { grid-template-columns: .8fr .7fr .6fr .8fr .7fr 3.4fr; align-items: start; }
 .ki { grid-template-columns: 2fr .6fr .55fr .55fr .55fr 1.2fr .8fr; }
 .gap { grid-template-columns: .8fr 1.6fr .5fr 1.6fr 1.8fr .6fr 1.9fr; align-items: start; }
 .acc { grid-template-columns: 1fr .6fr 1.2fr 1fr .6fr .8fr; }
 .docs { grid-template-columns: 2.2fr 1.4fr .5fr 1fr; }
 .ex { grid-template-columns: 1fr .8fr .8fr .8fr .8fr 1.6fr .5fr; }
+.exm { grid-template-columns: 1.1fr .8fr .7fr .7fr .7fr .7fr 1.6fr .5fr; }
+.hist { grid-template-columns: .9fr .5fr .5fr 4fr; align-items: start; }
+.subki { padding-left: 18px; color: var(--text-2); }
+.cov.proj-m { background: #EEF2F8; color: var(--msci); font-weight: 600; }
+.summary p { margin: 0 0 10px; font-family: var(--serif); font-size: 15px; line-height: 1.6; color: #2A2F38; }
 .mex { grid-template-columns: 2fr repeat(5, .8fr); }
 .kix { grid-template-columns: 2fr .8fr .8fr .5fr; padding-left: 28px; }
 .srx { grid-template-columns: .6fr .9fr .9fr 1.8fr 1.6fr .5fr; }

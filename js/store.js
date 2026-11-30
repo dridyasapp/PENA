@@ -9,7 +9,9 @@ export function emptyProject() {
     settings: { company: 'PT Pertamina (Persero)', website: 'https://www.pertamina.com' },
     docs: {},            // hash → { name, type, label, year, addedAt, duplicateOf }
     sus: {},             // tahun edisi → hasil parser Sustainalytics (atau ringkas)
-    msci: {},            // tahun → { year, letter, ias, wakis, ratingDate, keyIssues[], source }
+    msci: {},            // tanggal rating action (YYYY-MM-DD) → { date, letter, ias, min, max, wakis, keyIssues[], summary[], source }
+    msciUpdates: {},     // tanggal update laporan → { date, ratingDate, letter, ias, min, max, wakis, keyIssues[] }
+    msciHistory: [],     // riwayat rating action dan data update dari bagian Recent developments
     sr: {},              // tahun → { year, pageCount, metrics, name }
     methodology: {},     // provider → { label, version, name }
     targets: { msci: {}, sus: {} },
@@ -24,11 +26,24 @@ export function loadProject() {
   try {
     const raw = localStorage.getItem(KEY);
     if (!raw) return emptyProject();
-    return Object.assign(emptyProject(), JSON.parse(raw));
+    return migrate(Object.assign(emptyProject(), JSON.parse(raw)));
   } catch (e) {
     console.warn('Proyek tersimpan tidak bisa dibaca', e);
     return emptyProject();
   }
+}
+
+/** Data lama (MSCI per tahun) dipindah ke format per tanggal rating action. */
+export function migrate(p) {
+  const fixed = {};
+  for (const [k, v] of Object.entries(p.msci || {})) {
+    const date = v.date || (/^\d{4}-\d{2}-\d{2}$/.test(k) ? k : `${v.year || k}-12-31`);
+    fixed[date] = Object.assign({}, v, { date });
+  }
+  p.msci = fixed;
+  p.msciUpdates = p.msciUpdates || {};
+  p.msciHistory = p.msciHistory || [];
+  return p;
 }
 
 export function saveProject(p) {
@@ -56,7 +71,7 @@ export function exportProjectFile(p) {
 export async function importProjectFile(file) {
   const data = JSON.parse(await file.text());
   if (!data || data.version !== 1 || !data.settings) throw new Error('File ini bukan file proyek ESG Rating Analyzer.');
-  return Object.assign(emptyProject(), data);
+  return migrate(Object.assign(emptyProject(), data));
 }
 
 export function download(blob, name) {

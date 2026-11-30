@@ -1,51 +1,195 @@
-// Parser laporan MSCI ESG Rating perusahaan.
-// Catatan: belum diuji dengan laporan MSCI asli. Pola dibuat longgar, dan semua hasil
-// wajib dicek di langkah "Cek hasil ekstraksi". Data juga bisa diisi manual.
+// Parser laporan "ESG Ratings Report" MSCI (ekspor MSCI ESG Manager / ONE).
+// Diuji dengan laporan PT Pertamina (Persero) edisi 23 Jan 2026 dan 23 Nov 2026.
+//
+// Bagian penting di laporan:
+// - "ESG Rating drill down": tiga kolom (rating action sebelumnya, rating action terakhir, update terakhir)
+//   berisi huruf, Industry Adjusted Score (IAS), batas minimum/maksimum industri, WAKIS, dan skor key issue.
+// - Catatan MSCI: WAKIS bersifat dinamis (ikut tanggal update), sedangkan IAS statis (ikut tanggal rating).
 
-const LETTERS = ['AAA', 'AA', 'A', 'BBB', 'BB', 'B', 'CCC'];
+const MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+const LETTER = '(AAA|AA|A|BBB|BB|B|CCC)';
+const clean = (s) => s.replace(/\s+/g, ' ').trim();
+
+export function toIso(text) {
+  const m = /([A-Za-z]{3})[a-z]*\.? (\d{1,2}),? (\d{4})/.exec(text || '');
+  if (!m || !MONTHS[m[1].toLowerCase()]) return null;
+  return `${m[3]}-${String(MONTHS[m[1].toLowerCase()]).padStart(2, '0')}-${m[2].padStart(2, '0')}`;
+}
 
 export function isMsciMethodology(pages) {
-  const head = pages.slice(0, 2).map((l) => l.join(' ')).join(' ');
-  return /MSCI/i.test(head) && /ESG Ratings\s+Methodology|METHODOLOGY DOCUMENT/i.test(head);
+  const p1 = (pages[0] || []).join(' ');
+  return /MSCI/i.test(p1) && (/METHODOLOGY DOCUMENT/i.test(p1) || /ESG Ratings\s+Methodology/i.test(p1)) && !/RATING ACTION DATE/i.test(p1);
 }
 
 export function isMsciReport(pages) {
   if (isMsciMethodology(pages)) return false;
-  const head = pages.slice(0, 4).map((l) => l.join(' ')).join(' ');
-  return /MSCI/i.test(head) && /(ESG Rating|Industry[- ]Adjusted|Key Issue)/i.test(head);
+  const head = pages.slice(0, 3).map((l) => l.join(' ')).join(' ');
+  return /MSCI/i.test(head) && /(RATING ACTION DATE|ESG Rating drill down|ESG Rating scorecard|Industry[- ]Adjusted Score)/i.test(head);
+}
+
+/** Baris angka di tabel drill down: tiga nilai (dengan atau tanpa bobot), lalu kolom selisih. */
+function drillValues(rest) {
+  const tokens = rest.trim().split(/\s{2,}|\s(?=[-\d])/).map((t) => t.trim()).filter(Boolean);
+  const vals = [];
+  for (let i = 0; i < tokens.length && vals.length < 3; i++) {
+    const t = tokens[i];
+    if (/^-?\d+(\.\d+)?$/.test(t)) {
+      const w = tokens[i + 1] && /^\d+(\.\d+)?%$/.test(tokens[i + 1]) ? parseFloat(tokens[++i]) : null;
+      vals.push({ score: +t, weight: w });
+    } else if (/^(AAA|AA|A|BBB|BB|B|CCC)$/.test(t)) vals.push({ letter: t });
+    else if (t === '-' && vals.length < 3) vals.push(null);
+  }
+  return vals;
 }
 
 export function parseMsci(pages) {
-  const warnings = ['Format laporan MSCI belum pernah diuji dengan dokumen asli. Cek semua angka di tabel ekstraksi.'];
-  const text = pages.map((l) => l.join('\n')).join('\n');
-  const r = { type: 'msci', warnings, keyIssues: [] };
-  const letter = /(?:MSCI\s+)?ESG\s+Rating\s*[:\-]?\s*(AAA|AA|A|BBB|BB|B|CCC)\b/.exec(text) || /\bRating\s*[:\-]\s*(AAA|AA|A|BBB|BB|B|CCC)\b/.exec(text);
-  if (letter) r.letter = letter[1]; else warnings.push('Huruf rating tidak terbaca.');
-  const ias = /Industry[- ]Adjusted(?: ESG)? Score\s*[:\-]?\s*(\d{1,2}(?:\.\d+)?)/i.exec(text);
-  if (ias) r.ias = +ias[1]; else warnings.push('Industry-Adjusted Score (IAS) tidak terbaca.');
-  const wakis = /Weighted[- ]Average Key Issue Score\s*[:\-]?\s*(\d{1,2}(?:\.\d+)?)/i.exec(text) || /\bWAKIS\s*[:\-]?\s*(\d{1,2}(?:\.\d+)?)/.exec(text);
-  if (wakis) r.wakis = +wakis[1];
-  const date = /(?:Rating Action Date|Last Rating Action|Rating Date|Last Updated?)\s*[:\-]?\s*([A-Za-z]{3,9}\.? \d{1,2},? \d{4}|\d{1,2} [A-Za-z]{3,9} \d{4}|\d{4}-\d{2}-\d{2})/i.exec(text);
-  if (date) r.ratingDate = date[1];
-  const yearM = /(20\d{2})/.exec(r.ratingDate || '');
-  if (yearM) r.year = +yearM[1];
-  else {
-    const counts = {};
-    for (const m of text.matchAll(/\b(20[2-4]\d)\b/g)) counts[m[1]] = (counts[m[1]] || 0) + 1;
-    const top = Object.entries(counts).sort((a, b) => b[1] - a[1])[0];
-    r.year = top ? +top[0] : null;
-    warnings.push('Tahun rating ditebak dari tahun yang paling sering muncul. Pastikan benar.');
+  const warnings = [];
+  const lines = pages.flat();
+  const text = lines.join('\n');
+  const r = { type: 'msci', warnings };
+
+  r.company = clean((pages[0] || [])[0] || '').replace(/\(([A-Z]+)\)$/, ' ($1)');
+  r.ratingDate = toIso((/RATING ACTION DATE:?\s*([A-Za-z]+\.? \d{1,2},? \d{4})/i.exec(text) || [])[1]);
+  r.updateDate = toIso((/LAST REPORT UPDATE:?\s*([A-Za-z]+\.? \d{1,2},? \d{4})/i.exec(text) || [])[1]);
+  const model = /MODEL VERSION:?\s*([\d.]+)/i.exec(text);
+  if (model) r.modelVersion = model[1];
+
+  // Tabel drill down (bisa berlanjut ke beberapa halaman).
+  const cols = [{}, {}, {}].map(() => ({ keyIssues: [] }));
+  const dateIdx = lines.findIndex((l) => /As of prior rating action date/i.test(l));
+  if (dateIdx >= 0) {
+    const ds = [...(lines[dateIdx + 1] || '').matchAll(/([A-Za-z]{3}\.? \d{1,2}, \d{4})/g)].map((m) => toIso(m[1]));
+    ds.forEach((d, i) => { if (cols[i]) cols[i].date = d; });
+  } else warnings.push('Tabel "ESG Rating drill down" tidak ditemukan.');
+  const rowRe = (label) => new RegExp(`^${label}\\s{2,}(.+)$`);
+  const region = dateIdx >= 0 ? lines.slice(dateIdx, dateIdx + 260) : [];
+  for (const raw of region) {
+    const l = raw.trim();
+    let m;
+    if ((m = rowRe('ESG Rating Letter Grade').exec(l))) drillValues(m[1]).forEach((v, i) => { if (v && v.letter) cols[i].letter = v.letter; });
+    else if ((m = rowRe('Industry[ -]Adjusted Score').exec(l))) drillValues(m[1]).forEach((v, i) => { if (v && v.score != null) cols[i].ias = v.score; });
+    else if ((m = rowRe('Ind\\w*\\s+Minimum Score').exec(l))) drillValues(m[1]).forEach((v, i) => { if (v && v.score != null) cols[i].min = v.score; });
+    else if ((m = rowRe('Ind\\w*\\s+M\\w*imum Score').exec(l))) drillValues(m[1]).forEach((v, i) => { if (v && v.score != null) cols[i].max = v.score; });
+    else if ((m = rowRe('W\\w*ted[ -]Average Key Issue Score').exec(l))) drillValues(m[1]).forEach((v, i) => { if (v && v.score != null) cols[i].wakis = v.score; });
+    else if ((m = /^([A-Z][A-Za-z&,'’ \-]+?) (Key Issue Score|Pillar Score\*?|Score)\s{2,}(-?\d.*)$/.exec(l))) {
+      const name = clean(m[1]);
+      const kind = m[2];
+      if (kind === 'Score' && !/^Corporate Behavio/.test(name)) continue;
+      if (/^(Exposure|Management|Practices|Performance|Business Segment Exposure|Geographic Exposure)/.test(name)) continue;
+      const vals = drillValues(m[3]);
+      vals.forEach((v, i) => {
+        if (!v || v.score == null) return;
+        const label = /Pillar/.test(kind) ? `${name} Pillar` : /^Corporate Behavio/.test(name) ? 'Corporate Behavior' : name;
+        if (cols[i].keyIssues.some((k) => k.name === label)) return;
+        cols[i].keyIssues.push({ name: label, weight: v.weight, score: v.score, pillar: /Pillar/.test(kind) });
+      });
+    }
   }
-  for (const pillar of ['Environmental', 'Social', 'Governance']) {
-    const m = new RegExp(pillar + '\\s+Pillar(?: Score)?\\s*[:\\-]?\\s*(\\d{1,2}(?:\\.\\d+)?)', 'i').exec(text);
-    if (m) r[pillar.toLowerCase() + 'Pillar'] = +m[1];
+  // Key issue yang dipakai di WAKIS: E & S key issue + Governance Pillar. Pillar E dan S hanya informasi.
+  for (const c of cols) {
+    for (const k of c.keyIssues) if (k.pillar && !/^Governance/.test(k.name)) k.info = true;
   }
-  const kiRe = /^([A-Z][A-Za-z&,'’\- ]{3,60}?)\s{2,}(\d{1,2}(?:\.\d+)?)\s*%\s{2,}(\d{1,2}(?:\.\d+)?)(?:\s|$)/;
-  for (const l of text.split('\n')) {
-    const m = kiRe.exec(l.trim());
-    if (m && +m[2] <= 60 && +m[3] <= 10) r.keyIssues.push({ name: m[1].trim(), weight: +m[2], score: +m[3] });
+  r.prior = cols[0].date ? Object.assign({ kind: 'action' }, cols[0]) : null;
+  r.last = cols[1].date ? Object.assign({ kind: 'action' }, cols[1]) : null;
+  r.update = cols[2].date ? Object.assign({ kind: 'update' }, cols[2]) : null;
+  if (r.update && r.last && r.update.letter == null) r.update.letter = r.last.letter;
+
+  // Bila drill down tidak ada, pakai halaman depan.
+  if (!r.last) {
+    const ias = /Industry[- ]Adjusted Score\s+(\d+(?:\.\d+)?)/i.exec(text);
+    const wakis = /W\w*ted[- ]Average Key Issue Score\s+(\d+(?:\.\d+)?)/i.exec(text);
+    const letter = new RegExp(`(?:upgraded|downgraded|maintained|affirmed) (?:to |at )?'${LETTER}'`, 'i').exec(text);
+    r.last = { kind: 'action', date: r.ratingDate, letter: letter ? letter[1] : null, ias: ias ? +ias[1] : null, wakis: wakis ? +wakis[1] : null, keyIssues: [] };
+    warnings.push('Huruf dan skor diambil dari halaman depan. Cek tabel ekstraksi.');
   }
-  if (!r.keyIssues.length) warnings.push('Tabel key issue (bobot dan skor) tidak terbaca. Isi manual bila perlu.');
-  if (r.letter && !LETTERS.includes(r.letter)) delete r.letter;
+
+  // Scorecard: bobot, rata-rata industri, dan catatan perubahan per key issue.
+  const sc = lines.findIndex((l) => /^ESG Rating scorecard/.test(l.trim()));
+  r.scorecard = [];
+  if (sc >= 0) {
+    let cur = null;
+    for (let i = sc + 1; i < Math.min(lines.length, sc + 80); i++) {
+      const l = lines[i].trim();
+      if (/^\* denotes|^This table shows/.test(l)) break;
+      const m = /^([A-Z][A-Za-z&,'’ \-]+?)\s{2,}(?:(\d+)%\s{2,})?(\d+(?:\.\d+)?)\s{2,}(\d+(?:\.\d+)?)(?:\s{2,}([▲▼]+\s?\d+(?:\.\d+)?))?(?:\s{2,}●\s*(.+))?$/.exec(l);
+      if (m && !/^(KEY ISSUE|AVERAGE)/.test(m[1])) {
+        cur = { name: clean(m[1]), weight: m[2] ? +m[2] : null, industryAvg: +m[3], score: +m[4], change: m[5] ? clean(m[5]) : null, notes: m[6] ? [clean(m[6])] : [] };
+        r.scorecard.push(cur);
+        continue;
+      }
+      const b = /^●\s*(.+)$/.exec(l) || /\s{2,}●\s*(.+)$/.exec(l);
+      if (b && cur) cur.notes.push(clean(b[1]));
+      else if (cur && cur.notes.length && /^[a-z(0-9]/.test(l) && l.length < 120) cur.notes[cur.notes.length - 1] += ' ' + l;
+    }
+  }
+  const notesOf = (name) => {
+    const s = r.scorecard.find((x) => x.name.toLowerCase() === name.toLowerCase());
+    return s && s.notes.length ? s.notes : null;
+  };
+  for (const snap of [r.prior, r.last, r.update]) {
+    if (!snap) continue;
+    for (const k of snap.keyIssues) {
+      const s = r.scorecard.find((x) => x.name.toLowerCase() === k.name.replace(/ Pillar$/, '').toLowerCase());
+      if (s && s.industryAvg != null) k.industryAvg = s.industryAvg;
+    }
+  }
+  if (r.update) for (const k of r.update.keyIssues) { const n = notesOf(k.name.replace(/ Pillar$/, '')); if (n) k.notes = n; }
+
+  // Ringkasan rating action (kolom kiri halaman 1).
+  const left = (pages.columns && pages.columns[0] && pages.columns[0].left) || pages[0] || [];
+  const a = left.findIndex((l) => /(upgraded|downgraded|maintained|affirmed)/i.test(l) && /'/.test(l));
+  if (a >= 0) {
+    const out = [];
+    for (let i = a; i < left.length; i++) {
+      const l = left[i].trim();
+      if (/^(Disclaimer|What is an ESG Rating|Analysts:|Page \d)/.test(l)) break;
+      out.push(l.replace(/^◥\s*/, '\n'));
+    }
+    r.summary = out.join(' ').split('\n').map(clean).filter(Boolean);
+  }
+
+  // Kontroversi terbaru.
+  r.controversies = [];
+  const ci = lines.findIndex((l) => /^Most recent controversies/.test(l.trim()));
+  if (ci >= 0) {
+    for (let i = ci + 1; i < Math.min(lines.length, ci + 20); i++) {
+      const m = /^([A-Z][a-z]{2})-(\d{2})\s{2,}(.+?)\s{2,}(Very Severe|Severe|Moderate|Minor)\s{2,}(.+)$/.exec(lines[i].trim());
+      if (m) {
+        let headline = m[3];
+        const next = (lines[i + 1] || '').trim();
+        if (next && !/^[A-Z][a-z]{2}-\d{2}/.test(next) && !/^This table/.test(next) && next.length < 80) headline += ' ' + next;
+        r.controversies.push({ year: 2000 + +m[2], month: m[1], headline: clean(headline), assessment: m[4], type: clean(m[5]) });
+      }
+      if (/^This table shows/.test(lines[i].trim())) break;
+    }
+  }
+
+  // Riwayat perubahan (bagian "Recent developments" di sebagian laporan).
+  r.history = [];
+  const seen = new Set();
+  const hRe = /^([A-Z][a-z]{2} \d{1,2}, \d{4})\s{2,}(ESG Rating action|Data Update: [^\s].*?|Methodology Update: [^\s].*?)\s{2,}(?:(\d+(?:\.\d+)?)\s{2,})?(?:([▲▼]+\s?\d+(?:\.\d+)?)\s{2,})?(.+)$/;
+  for (let i = 0; i < lines.length; i++) {
+    const m = hRe.exec(lines[i].trim());
+    if (!m) continue;
+    let txt = m[5];
+    for (let k = i + 1; k < Math.min(lines.length, i + 4); k++) {
+      const n = lines[k].trim();
+      if (!n || hRe.test(n) || /^(Page \d|PT |RATING ACTION|LAST REPORT)/.test(n)) break;
+      txt += ' ' + n;
+    }
+    const key = m[1] + m[2];
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const item = { date: toIso(m[1]), kind: /Rating action/.test(m[2]) ? 'action' : 'update', label: clean(m[2]), wakis: m[3] ? +m[3] : null, change: m[4] ? clean(m[4]) : null, text: clean(txt) };
+    const lm = new RegExp(`(?:to|at) '${LETTER}'`).exec(item.text);
+    if (lm) item.letter = lm[1];
+    r.history.push(item);
+  }
+  r.history.sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+
+  r.year = r.last && r.last.date ? +r.last.date.slice(0, 4) : null;
+  if (!r.last || !r.last.letter) warnings.push('Huruf rating tidak terbaca.');
+  if (!r.last || r.last.ias == null) warnings.push('Industry-Adjusted Score tidak terbaca.');
+  if (r.last && !r.last.keyIssues.length) warnings.push('Skor key issue tidak terbaca. Isi manual bila perlu.');
   return r;
 }

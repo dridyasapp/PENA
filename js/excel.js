@@ -1,6 +1,6 @@
 // Ekspor laporan lengkap ke Excel (.xlsx) memakai ExcelJS (vendor/exceljs).
 import { susModel, msciModel, gapList, accuracy, recommendationFor, years } from './model.js';
-import { letterFromIas } from './engine/msci.js';
+import { letterFromIas, indication, iasFromWakis } from './engine/msci.js';
 import { scoreCategory } from './engine/sustainalytics.js';
 import { download } from './store.js';
 
@@ -34,8 +34,8 @@ export async function exportExcel(p) {
     if (s.hasProjection) ws1.addRow({ a: `Proyeksi Sustainalytics ${s.targetYear}`, b: +s.proj.mid.toFixed(2), c: `Rentang ${s.proj.opt.toFixed(2)}–${s.proj.pes.toFixed(2)} · ${scoreCategory(s.proj.mid)} · dasar SR ${s.sr ? s.sr.year : '-'} · estimasi, bukan nilai resmi` });
   }
   if (m.latest) {
-    ws1.addRow({ a: `MSCI rating ${m.latest.year}`, b: m.latest.letter || '-', c: `IAS ${m.latest.ias ?? '-'} · WAKIS ${m.latest.wakis ?? '-'}` });
-    if (m.proj && m.proj.ias != null && m.proj.changed) ws1.addRow({ a: `Proyeksi MSCI ${m.targetYear}`, b: m.proj.letter, c: `IAS ${m.proj.ias.toFixed(2)} dari simulasi key issue · estimasi` });
+    ws1.addRow({ a: `MSCI rating action ${m.latest.date}`, b: m.latest.letter || '-', c: `IAS ${m.latest.ias ?? '-'} · WAKIS ${m.latest.wakis ?? '-'}` });
+    if (m.ind && m.ind.ias != null) ws1.addRow({ a: m.ind.simChanged ? 'Proyeksi MSCI (simulasi)' : `Indikasi MSCI per update ${m.latestUpdate.date}`, b: m.ind.letter, c: `IAS indikatif ${m.ind.ias.toFixed(2)} dari WAKIS ${m.ind.wakis.toFixed(2)} dan batas industri ${m.ind.min}–${m.ind.max}${m.ind.stale ? ' · IAS di laporan belum diperbarui sejak rating action' : ''} · estimasi` });
   }
   ws1.addRow({});
   ws1.addRow({ a: 'Catatan', c: 'Proyeksi adalah estimasi internal berdasarkan metodologi publik (Sustainalytics v3.1, MSCI Maret 2026) dan data SR terbaru. Exposure, benchmark subindustri, dan risk event dianggap tetap.' });
@@ -73,14 +73,35 @@ export async function exportExcel(p) {
   ws3.autoFilter = 'A1:N1';
 
   // 4. MSCI
-  const ws4 = sheet(wb, 'MSCI', [['Tahun', 'y', 9], ['Huruf di laporan', 'l', 14], ['IAS', 'ias', 9], ['Huruf menurut IAS', 'exp', 16], ['WAKIS', 'w', 9], ['WAKIS dihitung ulang', 'wc', 18], ['Status', 'st', 14], ['Keterangan', 'note', 80]]);
-  m.checks.forEach((c, i) => ws4.addRow({ y: c.year, l: c.letter, ias: c.ias, exp: c.expected, w: m.eds[i].wakis, wc: c.wakisCalc != null ? +c.wakisCalc.toFixed(2) : '', st: { sesuai: 'Sesuai', buffer: 'Efek buffer', 'tidak-sesuai': 'Belum update', kurang: 'Data kurang' }[c.status] || c.status, note: [c.note, c.wakisNote].filter(Boolean).join(' ') }));
+  const ws4 = sheet(wb, 'MSCI', [['Jenis', 'k', 16], ['Tanggal', 'd', 13], ['Huruf di laporan', 'l', 14], ['IAS di laporan', 'ias', 13], ['Huruf menurut IAS', 'exp', 16], ['WAKIS', 'w', 9], ['Min. industri', 'mn', 12], ['Maks. industri', 'mx', 13], ['IAS dari WAKIS', 'ic', 14], ['Status', 'st', 16], ['Keterangan', 'note', 80]]);
+  const stLabel = { sesuai: 'Sesuai', buffer: 'Efek buffer', 'tidak-sesuai': 'Belum update', kurang: 'Data kurang' };
+  m.checks.forEach((c, i) => { const a = m.actions[i]; const r = ws4.addRow({ k: 'Rating action', d: a.date, l: a.letter, ias: a.ias, exp: c.expected, w: a.wakis, mn: a.min, mx: a.max, st: a.ias == null ? 'Riwayat' : (stLabel[c.status] || c.status), note: a.ias == null ? 'Dari riwayat rating action di laporan; IAS dan batas industri tidak dimuat.' : [c.note, c.extra].filter(Boolean).join(' ') }); if (a.wakis != null && a.min != null && a.max != null) r.getCell('ic').value = { formula: `MAX(0,MIN(10,10*(F${r.number}-G${r.number})/(H${r.number}-G${r.number})))`, result: c.iasCalc }; });
+  for (const u of m.updates) {
+    const before = m.actions.filter((a) => a.date <= u.date).pop();
+    const ind = indication(u, before);
+    const r = ws4.addRow({ k: 'Update laporan', d: u.date, l: u.letter, ias: u.ias, exp: ind && ind.rawLetter, w: u.wakis, mn: u.min, mx: u.max, st: ind && ind.stale ? (ind.changes ? 'Belum update' : 'IAS statis') : 'Sesuai', note: ind && ind.ias != null ? `WAKIS dihitung dari key issue ${ind.wakisCalc != null ? ind.wakisCalc.toFixed(2) : '-'}; IAS indikatif ${ind.ias.toFixed(2)} → ${ind.letter} (dengan buffer). IAS di laporan statis sejak rating action ${before ? before.date : '-'}.` : '' });
+    if (u.wakis != null && u.min != null && u.max != null) r.getCell('ic').value = { formula: `MAX(0,MIN(10,10*(F${r.number}-G${r.number})/(H${r.number}-G${r.number})))`, result: iasFromWakis(u.wakis, u.min, u.max) };
+  }
   ws4.addRow({});
-  const kh = ws4.addRow(['Tahun', 'Key issue', 'Bobot %', 'Skor', 'Proyeksi (simulasi)']);
+  const kh = ws4.addRow(['Tanggal', 'Jenis', 'Key issue', 'Bobot %', 'Skor', 'Rata-rata industri', 'Simulasi', 'Catatan MSCI']);
   kh.eachCell((c) => Object.assign(c, HEAD));
-  for (const e of m.eds) for (const k of e.keyIssues || []) ws4.addRow([e.year, k.name, k.weight, k.score, e === m.latest ? (p.overrides.msci[k.name] ?? '') : '']);
+  for (const [kind, list] of [['Rating action', m.actions], ['Update laporan', m.updates]]) {
+    for (const e of list) for (const k of e.keyIssues || []) if (!k.info) ws4.addRow([e.date, kind, k.name, k.weight, k.score, k.industryAvg ?? '', e === m.latestUpdate ? (p.overrides.msci[k.name] ?? '') : '', (k.notes || []).join(' ')]);
+  }
+  if (m.latest && (m.latest.summary || []).length) {
+    ws4.addRow({});
+    ws4.addRow([`Ringkasan rating action ${m.latest.date}`]).font = { bold: true };
+    for (const t of m.latest.summary) ws4.addRow([t]);
+  }
+  const hist = (p.msciHistory || []).filter((h) => h.kind === 'action');
+  if (hist.length) {
+    ws4.addRow({});
+    const hh = ws4.addRow(['Tanggal', 'Huruf', 'WAKIS', 'Riwayat rating action']);
+    hh.eachCell((c) => Object.assign(c, HEAD));
+    for (const h of hist) ws4.addRow([h.date, h.letter || '', h.wakis, h.text]);
+  }
   ws4.addRow({});
-  ws4.addRow(['Dasar: MSCI ESG Ratings Methodology Maret 2026, Exhibit 2 (IAS ke huruf) dan bagian 3.6.3 (buffer ±0.1).']);
+  ws4.addRow(['Dasar: MSCI ESG Ratings Methodology Maret 2026 — Exhibit 2 (IAS ke huruf), bagian 3.6.3 (buffer ±0.1), Appendix 5 (IAS = 10 × (WAKIS − min) / (maks − min)).']);
   wrap(ws4);
 
   // 5. Gap dan rekomendasi
