@@ -112,6 +112,55 @@ export const MSCI_REC = {
   'Corporate Behavior': 'Ungkap cakupan pelatihan etika bisnis dan antikorupsi untuk karyawan dan pemasok, serta penyelesaian kontroversi korupsi yang sedang berjalan.'
 };
 
+// Katalog sub-indikator MSCI dan tindak lanjut spesifiknya.
+export const MSCI_SUB_CATALOG = [
+  { keyIssue: 'Carbon Emissions', name: 'Target Completeness', aspect: 'Program', action: 'Tetapkan target absolut Scope 1+2 grup dengan tahun dasar & target; tambahkan target Scope 3.' },
+  { keyIssue: 'Carbon Emissions', name: 'Cleaner Energy Use', aspect: 'Program', action: 'Tetapkan target porsi energi bersih & proyek EBT operasional dengan skema dan tenggat jelas.' },
+  { keyIssue: 'Carbon Emissions', name: 'GHG Emissions Performance', aspect: 'Implementasi', action: 'Turunkan intensitas GHG lewat reduksi flaring, metana, dan efisiensi energi.' },
+  { keyIssue: 'Carbon Emissions', name: 'Target Progress & Disclosure', aspect: 'Pengungkapan', action: 'Publikasikan baseline, target, dan realisasi penurunan emisi tahunan secara konsisten.' },
+  { keyIssue: 'Carbon Emissions', name: 'Capture GHG Emissions (CCS/CCUS)', aspect: 'Pengungkapan', action: 'Ungkap portofolio CCS/CCUS: kapasitas, volume CO2, jadwal FID & operasi.' },
+  { keyIssue: 'Carbon Emissions', name: 'Operational Energy Efficiency', aspect: 'Pengungkapan', action: 'Kuantifikasi penghematan energi dan reduksi emisi per program.' },
+  { keyIssue: 'Toxic Emissions & Waste', name: 'Environmental Policy Coverage', aspect: 'Kebijakan', action: 'Lengkapi kebijakan dampak lingkungan untuk seluruh operasi utama dan rantai pasok.' },
+  { keyIssue: 'Toxic Emissions & Waste', name: 'Toxic Emissions & Waste Target Status', aspect: 'Program', action: 'Tetapkan target kuantitatif pengurangan limbah B3 dan emisi udara (SOx, NOx, VOC, PM).' },
+  { keyIssue: 'Toxic Emissions & Waste', name: 'Target Comprehensiveness', aspect: 'Program', action: 'Pastikan target mencakup seluruh parameter material beserta tahun dasar dan tenggat.' },
+  { keyIssue: 'Toxic Emissions & Waste', name: 'Environmental Impact Audits', aspect: 'Program', action: 'Jalankan audit lingkungan berkala di seluruh lokasi dan ungkap cakupan lokasinya.' },
+  { keyIssue: 'Toxic Emissions & Waste', name: 'Supply Chain Toxic Reduction Program', aspect: 'Program', action: 'Terapkan penapisan dan audit lingkungan berkala bagi pemasok utama.' },
+  { keyIssue: 'Toxic Emissions & Waste', name: 'SOx Emissions Performance', aspect: 'Implementasi', action: 'Jalankan program reduksi SOx di kilang & pembangkit dengan target penurunan tahunan.' },
+  { keyIssue: 'Toxic Emissions & Waste', name: 'NOx Emissions Performance', aspect: 'Implementasi', action: 'Terapkan low-NOx burner dan optimasi pembakaran dengan target tahunan.' },
+  { keyIssue: 'Toxic Emissions & Waste', name: 'VOC Emissions Performance', aspect: 'Implementasi', action: 'Lanjutkan program LDAR (Leak Detection and Repair) dan vapor recovery.' },
+  { keyIssue: 'Toxic Emissions & Waste', name: 'Hazardous Waste Performance', aspect: 'Implementasi', action: 'Tetapkan target reduksi dan pemanfaatan limbah B3 serta jelaskan penyebab fluktuasi.' },
+  { keyIssue: 'Toxic Emissions & Waste', name: 'Environmental Management System (EMS)', aspect: 'Pengungkapan', action: 'Ungkap % lokasi bersertifikat ISO 14001 serta cakupan EMS di seluruh grup.' },
+  { keyIssue: 'Biodiversity & Land Use', name: 'Biodiversity & Reclamation Policy', aspect: 'Kebijakan', action: 'Perluas kebijakan biodiversitas dan reklamasi ke seluruh operasi grup & rantai pasok biofuel.' },
+  { keyIssue: 'Biodiversity & Land Use', name: 'External Stakeholders Partnership', aspect: 'Program', action: 'Jalin kemitraan/verifikasi dengan lembaga konservasi internasional di lokasi sensitif.' },
+  { keyIssue: 'Biodiversity & Land Use', name: 'Ecosystem Protection Programs', aspect: 'Program', action: 'Perluas program perlindungan ekosistem ke seluruh lokasi utama dan ungkap luasannya.' },
+  { keyIssue: 'Biodiversity & Land Use', name: 'Oil Spills Performance', aspect: 'Implementasi', action: 'Pertahankan mitigasi tumpahan minyak dan ungkap volume tumpahan tahunan secara transparan.' },
+  { keyIssue: 'Biodiversity & Land Use', name: 'Third-Party Biodiversity Standard', aspect: 'Pengungkapan', action: 'Adopsi dan ungkap standar pihak ketiga (mis. IFC PS6 / IPIECA) beserta cakupannya.' },
+  { keyIssue: 'Health & Safety', name: 'H&S Improvement Target', aspect: 'Program', action: 'Tetapkan target kuantitatif penurunan TRIR dan LTIF tahunan (mencakup pekerja & kontraktor).' },
+  { keyIssue: 'Health & Safety', name: 'Fatalities Performance', aspect: 'Implementasi', action: 'Lakukan investigasi akar masalah tiap fatalitas dan ungkap langkah korektifnya.' },
+  { keyIssue: 'Health & Safety', name: 'Lost Time Incident Rate (LTIR)', aspect: 'Implementasi', action: 'Jalankan program penurunan LTIR berbasis analisis insiden kontraktor & pekerja.' },
+  { keyIssue: 'Health & Safety', name: 'Total Recordable Injury Rate (TRIR)', aspect: 'Implementasi', action: 'Pertahankan tren penurunan TRIR dan tetapkan target tahunan terukur.' },
+  { keyIssue: 'Health & Safety', name: 'H&S in CEO / Executive Pay', aspect: 'Pengungkapan', action: 'Masukkan dan ungkap indikator K3 sebagai komponen penilaian KPI Direksi.' },
+  { keyIssue: 'Health & Safety', name: 'H&S Certification (ISO 45001)', aspect: 'Pengungkapan', action: 'Ungkap persentase lokasi operasional yang telah tersertifikasi ISO 45001.' },
+  { keyIssue: 'Community Relations', name: 'Security Providers Code of Conduct', aspect: 'Kebijakan', action: 'Terapkan Voluntary Principles on Security & Human Rights di seluruh kontrak jasa pengamanan.' },
+  { keyIssue: 'Community Relations', name: 'Community Impact Assessment (FPIC)', aspect: 'Kebijakan', action: 'Adopsi prinsip FPIC dan asesmen dampak sosial sebelum memasuki wilayah proyek baru.' },
+  { keyIssue: 'Community Relations', name: 'Human Rights Policy Monitoring', aspect: 'Program', action: 'Tetapkan indikator, asesmen risiko HAM berkala, dan pelaporan efektivitas pemulihan HAM.' },
+  { keyIssue: 'Corporate Governance', name: 'Clawbacks & Malus Policy', aspect: 'Kebijakan', action: 'Tetapkan kebijakan clawback/malus atas insentif variabel Direksi.' },
+  { keyIssue: 'Corporate Governance', name: 'Pay Linked to Sustainability', aspect: 'Kebijakan', action: 'Masukkan indikator kinerja iklim dan K3 ke dalam KPI serta remunerasi Direksi.' },
+  { keyIssue: 'Corporate Governance', name: 'Board Majority Independent', aspect: 'Implementasi', action: 'Tingkatkan proporsi Komisaris Independen hingga menjadi mayoritas di Dewan Komisaris.' },
+  { keyIssue: 'Corporate Governance', name: 'Audit Committee Independence', aspect: 'Implementasi', action: 'Pastikan Komite Audit diketuai dan didominasi oleh anggota independen.' },
+  { keyIssue: 'Corporate Governance', name: 'Audit Committee Industry Expert', aspect: 'Implementasi', action: 'Tambahkan anggota Komite Audit yang memiliki latar belakang keahlian industri energi.' },
+  { keyIssue: 'Corporate Governance', name: 'Pay Committee Independence', aspect: 'Implementasi', action: 'Pastikan Komite Remunerasi dipimpin oleh anggota Komisaris Independen.' },
+  { keyIssue: 'Corporate Governance', name: 'Female Directors (>= 30%)', aspect: 'Implementasi', action: 'Dorong keterwakilan perempuan di jajaran Dewan hingga mencapai minimal 30%.' },
+  { keyIssue: 'Corporate Governance', name: 'Related Party Transactions', aspect: 'Pengungkapan', action: 'Ungkap kebijakan harga wajar, persetujuan komite independen, dan rincian transaksi material.' },
+  { keyIssue: 'Corporate Governance', name: 'Executive Pay Disclosure', aspect: 'Pengungkapan', action: 'Ungkap rincian komponen remunerasi Direksi dan Dewan Komisaris secara transparan.' },
+  { keyIssue: 'Corporate Governance', name: 'Controlling Shareholder & Gov. Intervention', aspect: 'Pengungkapan', action: 'Ungkap batas kewenangan pemegang saham pengendali dan mekanisme keputusan independen.' },
+  { keyIssue: 'Corporate Governance', name: 'Board Risk Expertise & Overboarding', aspect: 'Pengungkapan', action: 'Publikasikan matriks kompetensi Dewan (termasuk manajemen risiko) serta rangkap jabatan.' },
+  { keyIssue: 'Corporate Behavior', name: 'Supplier Anti-Corruption Policy', aspect: 'Kebijakan', action: 'Wajibkan kebijakan antikorupsi bagi seluruh pemasok disertai proses due diligence.' },
+  { keyIssue: 'Corporate Behavior', name: 'Ethics & Anti-Corruption Training', aspect: 'Program', action: 'Wajibkan dan ungkap tingkat penyelesaian pelatihan etika/antikorupsi bagi seluruh pekerja.' },
+  { keyIssue: 'Corporate Behavior', name: 'Ethics Oversight by Board Committee', aspect: 'Program', action: 'Tempatkan pengawasan program etika & kepatuhan langsung di bawah komite Dewan.' },
+  { keyIssue: 'Corporate Behavior', name: 'Periodic Ethics Audits (3-Year Cycle)', aspect: 'Program', action: 'Jalankan siklus audit etika dan antikorupsi berkala minimal setiap 3 tahun.' }
+];
+
 /** Rekomendasi umum dari kalimat alasan di laporan, bila indikator tidak ada di kamus. */
 export function genericRecommendation(name, reason) {
   const r = (reason || '').toLowerCase();
