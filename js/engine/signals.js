@@ -87,3 +87,28 @@ export function buildSignals(edition, latestSr, previousSr) {
   }
   return signals;
 }
+
+/**
+ * Indikasi dari SR terbaru untuk key issue MSCI (kualitatif, tanpa angka proyeksi, karena
+ * MSCI tidak memublikasikan ambang skor per metrik). Dipakai bila SR lebih baru dari data FY rating MSCI.
+ */
+export function msciSrSignals(sr) {
+  const out = {};
+  if (!sr || !sr.metrics) return out;
+  const M = sr.metrics, y = sr.year;
+  const add = (k, dir, text) => (out[k] = out[k] || []).push({ dir, text });
+  if (M.fatalities) {
+    const c = M.fatalities.contractor, e = M.fatalities.employee;
+    if (c[y] != null && c[y - 1] != null && c[y] !== c[y - 1]) add('Health & Safety', c[y] > c[y - 1] ? 'down' : 'up', `Fatalitas kontraktor ${y}: ${c[y]} (${y - 1}: ${c[y - 1]}); fatalitas pekerja ${y}: ${e[y] ?? '–'} (SR ${y} hal. ${M.fatalities.page}). MSCI membandingkan tingkat fatalitas dengan rata-rata industri.`);
+  }
+  if (M.iso45001) add('Health & Safety', 'up', `${String(M.iso45001.value).replace('.', ',')}% ${M.iso45001.highRiskOnly ? 'unit operasi risiko tinggi' : 'lokasi'} bersertifikat ISO 45001 (SR ${y} hal. ${M.iso45001.page}).`);
+  const ch = (k) => { const v = M[k] && M[k].values; return v && v[y] != null && v[y - 1] ? ((v[y] - v[y - 1]) / v[y - 1]) * 100 : null; };
+  const sox = ch('soxIntensity'), nox = ch('noxIntensity');
+  if (sox != null || nox != null) {
+    const parts = [sox != null ? `SOx ${sox > 0 ? '+' : ''}${sox.toFixed(0)}%` : null, nox != null ? `NOx ${nox > 0 ? '+' : ''}${nox.toFixed(0)}%` : null].filter(Boolean).join(', ');
+    const dir = (sox ?? 0) > 5 && (nox ?? 0) < -5 ? 'flat' : (sox ?? 0) + (nox ?? 0) > 0 ? 'down' : 'up';
+    add('Toxic Emissions & Waste', dir, `Perubahan intensitas emisi ${y} dibanding ${y - 1}: ${parts} (SR ${y} hal. ${(M.soxIntensity || M.noxIntensity).page}).`);
+  }
+  if (M.iso14001) add('Biodiversity & Land Use', 'up', `${String(M.iso14001.value).replace('.', ',')}% lokasi bersertifikat ISO 14001 (SR ${y} hal. ${M.iso14001.page}), mendukung penilaian sistem manajemen lingkungan.`);
+  return out;
+}

@@ -1,0 +1,28 @@
+ESG Rating Analyzer — update v1.5 (30 Nov 2026)
+
+Cara memasang:
+Salin isi folder ini ke folder esg-rating-analyzer yang sudah ada dan timpa file lama.
+Di GitHub: unggah file-file ini ke path yang sama, lalu commit.
+
+File yang berubah:
+- README.md
+- css/app.css
+- js/app.js
+- js/excel.js
+- js/model.js
+- js/store.js
+- js/engine/signals.js
+- js/parsers/msci.js
+- js/parsers/sustainalytics.js
+
+Perubahan:
+- Koreksi konsep tahun rating: tahun rating = tahun full update (penilaian tahunan), memakai
+  data FY tahun sebelumnya. Sustainalytics full update 30 Des 2025 = rating 2025 (data FY2024).
+  Pembaruan setelahnya (s.d. 25 Nov 2026) diperlakukan sebagai pembaruan parsial.
+- Status full update: aplikasi menampilkan apakah full update tahun berjalan sudah terbit.
+  Bila belum, rating tahun berjalan diproyeksikan dari SR terbaru (rating 2026 dari SR 2025).
+- MSCI: tahun data dibaca dari laporan (rating action 6 Jul 2026 = data FY2024). Bila SR yang
+  lebih baru sudah ada, aplikasi menandai rating belum mencerminkan SR tersebut dan menampilkan
+  indikasi dari SR 2025 per key issue (detail key issue, Analisis Gap MSCI, dan Excel).
+- Tabel Kelengkapan Data dirapikan (6 tahun terakhir, sel tidak lagi terpotong).
+- Data lama di browser dikonversi otomatis ke penamaan tahun yang baru saat aplikasi dibuka.

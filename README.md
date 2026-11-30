@@ -8,19 +8,19 @@ Versi ini **offline**: tanpa AI, tanpa server, dan tanpa build. Semua PDF dipros
 
 - **Upload sekaligus.** Seret semua PDF sekaligus. Jenis dokumen (Sustainalytics, MSCI, SR, metodologi) dan tahunnya dideteksi otomatis, dan file duplikat diabaikan.
 - **Tab Sustainalytics:**
-  - Tren risk score dengan pita kategori, garis target KPI, dan penanda peristiwa.
+  - Tren risk score dengan pita kategori, garis target KPI, dan penanda kejadian material.
   - Tabel 11+ MEI beserta seluruh indikator management (skor, bobot, alasan dari laporan).
   - Sinyal dari SR terbaru dan proyeksi rating berikutnya.
   - Kolom simulasi: ubah skor indikator untuk melihat dampaknya ke risk score.
 - **Tab MSCI:**
   - Tren IAS per rating action dengan pita huruf AAA–CCC, ditambah titik indikasi dari WAKIS terbaru.
   - Riwayat rating action sejak tahun pertama yang tercatat di laporan, ringkasan rating action, dan kontroversi (otomatis jadi penanda di grafik).
-  - Cek "huruf vs hitungan IAS", termasuk aturan buffer ±0.1, untuk menandai WAKIS/IAS yang belum update.
+  - Rekonsiliasi rating terhadap skor IAS, termasuk aturan buffer ±0.1, untuk menandai rating yang belum mutakhir terhadap WAKIS/IAS terbaru.
   - Tabel key issue dengan label membaik/menurun dan simulasi.
-- **Tab Gap dan rekomendasi:** prioritas perbaikan (Tinggi, Quick win, Sedang, Rendah), potensi dampak ke risk score, dan rekomendasi. Ada juga akurasi proyeksi setelah rating resmi keluar.
-- **Target KPI dan penanda peristiwa:** tahun bertambah otomatis mengikuti data.
+- **Tab Analisis Gap & Rekomendasi:** prioritas perbaikan (Tinggi, Quick win, Sedang, Rendah), potensi dampak ke risk score, dan rekomendasi. Ada juga akurasi proyeksi setelah rating resmi keluar.
+- **Target KPI dan kejadian material:** rentang tahun menyesuaikan data secara otomatis.
 - **Download Excel:**
-  - Sheet: Ringkasan, Sustainalytics (dengan rumus), Indikator Sustainalytics, MSCI, Gap dan rekomendasi, Akurasi proyeksi, Target dan peristiwa, serta Dokumen.
+  - Sheet: Ringkasan, Sustainalytics (dengan rumus), Indikator Sustainalytics, MSCI, Gap & Rekomendasi, Akurasi Proyeksi, Target & Kejadian, serta Dokumen.
 - **File proyek (.json)** untuk berbagi data dengan tim atau pindah komputer.
 
 ## Cara menjalankan
@@ -51,15 +51,15 @@ Repo public aman dipakai karena:
 ## Alur pemakaian tiap tahun
 
 1. **Upload laporan rating terbaru** dan **SR terbaru**. Laporan Sustainalytics juga memuat angka ringkas tahun sebelumnya, yang otomatis masuk ke tren.
-2. Cek angkanya di **Dokumen → Cek hasil ekstraksi**. Semua angka bisa diedit.
+2. Cek angkanya di **Dokumen Sumber → Verifikasi Data Ekstraksi**. Semua angka bisa diedit.
 3. Isi **target KPI** per tahun.
 4. Tinjau tab **Sustainalytics** dan **MSCI**, isi kolom simulasi bila perlu, lalu **Download Excel**.
 5. Saat rating resmi tahun berikutnya keluar, upload laporannya. Aplikasi akan:
    - mengganti titik proyeksi dengan nilai aktual,
-   - mencatat selisih proyeksi vs aktual di tab Gap (bagian Akurasi proyeksi),
+   - mencatat selisih proyeksi vs aktual di tab Analisis Gap & Rekomendasi (bagian Akurasi Proyeksi),
    - menyiapkan proyeksi tahun berikutnya begitu SR barunya diupload.
 
-**Tahun data.** Laporan Sustainalytics berlabel tahun N biasanya memakai data FY N−2. Contohnya, edisi 2026 (full update Des 2025) memakai FY2024. Karena itu, aplikasi membaca tahun data dari isi laporan, tidak memakai aturan tetap. SR yang lebih baru dari tahun data itu menjadi dasar proyeksi.
+**Tahun rating dan tahun data.** Tahun rating mengikuti tahun penilaian tahunan (full update), dan memakai data FY tahun sebelumnya. Contohnya, full update Sustainalytics 30 Des 2025 adalah rating 2025, yang memakai data FY2024 (SR 2024). Pembaruan setelahnya (risk event, data, atau metodologi) adalah pembaruan parsial, bukan penilaian tahunan baru. Aplikasi menampilkan apakah full update tahun berjalan sudah terbit. Bila belum, rating tahun berjalan diproyeksikan dari SR terbaru: rating 2026 dari SR 2025. Untuk MSCI, tahun data dibaca dari tabel emisi di laporan. Rating action 6 Jul 2026 masih memakai data FY2024, jadi aplikasi menandai bahwa rating MSCI belum mencerminkan SR 2025, lalu menampilkan indikasi dari SR 2025 per key issue.
 
 ## Dasar perhitungan
 
@@ -79,7 +79,7 @@ Repo public aman dipakai karena:
 - Buffer ±0.1 di setiap batas: huruf lama dipertahankan selama IAS masih di zona buffer (bagian 3.6.3).
 - IAS = 10 × (WAKIS − minimum industri) / (maksimum − minimum) (Appendix 5). Batas minimum dan maksimum industri dibaca dari tabel "ESG Rating drill down" di laporan.
 - WAKIS = rata-rata tertimbang key issue E dan S ditambah Governance Pillar Score (bobot minimal 33%).
-- Laporan MSCI memuat tiga kolom: rating action sebelumnya, rating action terakhir, dan update laporan terakhir. Menurut catatan di laporan, **WAKIS dinamis** (ikut tanggal update), sedangkan **IAS statis** (ikut tanggal rating). Dari WAKIS terbaru, aplikasi menghitung IAS indikatif dan huruf yang akan didapat bila rating action dilakukan dengan data itu. Kalau berbeda dari huruf di laporan, aplikasi menandainya **"Belum update dari hitungan huruf"**.
+- Laporan MSCI memuat tiga kolom: rating action sebelumnya, rating action terakhir, dan update laporan terakhir. Menurut catatan di laporan, **WAKIS dinamis** (ikut tanggal update), sedangkan **IAS statis** (ikut tanggal rating). Dari WAKIS terbaru, aplikasi menghitung IAS indikatif dan huruf yang akan didapat bila rating action dilakukan dengan data itu. Kalau berbeda dari huruf di laporan, aplikasi menandainya **"Rating belum mutakhir terhadap IAS"**.
 - Akurasi indikasi diuji otomatis begitu rating action berikutnya keluar. Contoh: indikasi dari update 23 Jan 2026 adalah 3.94 (BB), dan rating action 23 Mar 2026 ternyata BB dengan IAS 3.7.
 
 Semua proyeksi adalah **estimasi internal**, bukan nilai resmi lembaga rating.

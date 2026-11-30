@@ -1,6 +1,6 @@
 // Turunan data untuk tampilan dan Excel: edisi terurut, proyeksi, cek huruf, dan daftar prioritas.
 import { project, scoreCategory } from './engine/sustainalytics.js';
-import { buildSignals, pickSr } from './engine/signals.js';
+import { buildSignals, pickSr, msciSrSignals } from './engine/signals.js';
 import { checkAction, indication, letterFromIas, minScoreOf, letterIndex, iasPerPoint } from './engine/msci.js';
 import { SUS_IND, MSCI_REC, genericRecommendation } from './data/dictionary.js';
 
@@ -39,7 +39,10 @@ export function msciModel(p) {
   const prev = actions[actions.length - 2] || null;
   const latestUpdate = updates.filter((u) => !latest || u.date >= latest.date).pop() || null;
   const ind = latestUpdate ? indication(latestUpdate, latest, p.overrides.msci || {}) : null;
-  return { actions, updates, checks, latest, prev, latestUpdate, ind, eds: actions };
+  const srYears = years(p.sr);
+  const srNew = latest && latest.dataFY ? srYears.filter((y) => y > latest.dataFY).pop() : null;
+  const srSignals = srNew ? msciSrSignals(p.sr[srNew]) : {};
+  return { actions, updates, checks, latest, prev, latestUpdate, ind, eds: actions, srNew, srSignals };
 }
 
 /** Simpan snapshot proyeksi agar bisa dibandingkan saat rating resmi keluar. */
@@ -118,7 +121,7 @@ export function gapList(p) {
       else if (gapAvg != null && gapAvg < 0) priority = 'Sedang';
       rows.push({ provider: 'MSCI', name: k.name, meis: [], raw: [k.score], weight: k.weight, score: k.score, atAction: atAction ? atAction.score : null, delta, industryAvg: k.industryAvg ?? null, gapAvg, perPoint: per,
         gainToAvg: per != null && gapAvg != null && gapAvg < 0 ? -gapAvg * per : null, potential: null,
-        priority, notes: k.notes || [], justification, actionDate: m.latest.date, updateDate: m.latestUpdate ? m.latestUpdate.date : null,
+        priority, notes: k.notes || [], justification, srSignals: m.srSignals[k.name] || [], srYear: m.srNew, actionDate: m.latest.date, updateDate: m.latestUpdate ? m.latestUpdate.date : null,
         reason: [delta != null && delta < 0 ? `Turun ${Math.abs(delta).toFixed(1)} sejak rating action ${m.latest.date}.` : '', gapAvg != null && gapAvg < 0 ? `Di bawah rata-rata industri (${k.industryAvg}).` : '', ...(k.notes || [])].filter(Boolean).join(' '),
         rec: msciRec(k.name), signal: null });
     }

@@ -187,6 +187,19 @@ export function parseMsci(pages) {
   }
   r.history.sort((a, b) => (a.date || '').localeCompare(b.date || ''));
 
+  // Tahun data (FY) yang dipakai MSCI: baris tahun pertama di tabel emisi GRK pada Key issue details.
+  const ghg = lines.findIndex((l) => /GHG Emissions - metric tons CO2e/i.test(l));
+  if (ghg >= 0) {
+    for (let i = ghg + 1; i < Math.min(lines.length, ghg + 8); i++) {
+      const m = /^(20\d{2})\s{2,}[\d,.]+/.exec(lines[i].trim());
+      if (m) { r.dataFY = +m[1]; break; }
+    }
+  }
+  if (r.dataFY == null) {
+    const ys = [...text.matchAll(/^(20\d{2})\s{2,}[\d,.]+\s{2,}Reported/gm)].map((m) => +m[1]);
+    if (ys.length) r.dataFY = Math.max(...ys);
+  }
+
   r.year = r.last && r.last.date ? +r.last.date.slice(0, 4) : null;
   if (!r.last || !r.last.letter) warnings.push('Huruf rating tidak terbaca.');
   if (!r.last || r.last.ias == null) warnings.push('Industry-Adjusted Score tidak terbaca.');

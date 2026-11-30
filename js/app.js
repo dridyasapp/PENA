@@ -53,6 +53,17 @@ function render() {
 }
 
 // ---------------------------------------------------------------- dashboard
+/** Status penilaian tahunan Sustainalytics: apakah full update tahun berjalan sudah terbit. */
+function fullUpdateNote(s) {
+  const L = s.latest;
+  const nowY = new Date().getFullYear();
+  const pending = L.editionYear < nowY;
+  const partial = L.lastUpdate && L.fullUpdate && L.lastUpdate > L.fullUpdate;
+  const srTxt = s.sr ? `SR ${s.sr.year} (data FY${s.sr.year})` : `SR ${L.dataFY + 1}`;
+  return `<div class="note ${pending ? 'warn-note' : ''}"><b>${pending ? `Full update ${nowY} belum terbit.` : `Full update ${L.editionYear} sudah terbit.`}</b> Nilai saat ini berasal dari full update ${fmtDate(L.fullUpdate)} (data FY${L.dataFY}, Sustainability Report ${L.dataFY})${partial ? `, ditambah pembaruan parsial (risk event, data, atau metodologi) sampai ${fmtDate(L.lastUpdate)}` : ''}. ${pending ? `Full update ${L.editionYear + 1} akan memakai ${srTxt}; itulah yang diproyeksikan di bawah.` : `Proyeksi berikutnya memakai ${srTxt}.`}</div>`;
+}
+
+// ---------------------------------------------------------------- dashboard
 function viewDashboard() {
   const tabs = [['sus', 'Sustainalytics'], ['msci', 'MSCI'], ['gap', 'Analisis Gap & Rekomendasi']];
   const body = ui.tab === 'msci' ? tabMsci() : ui.tab === 'gap' ? tabGap() : tabSus();
@@ -76,7 +87,7 @@ function tabSus() {
   const targets = Object.fromEntries(Object.entries(P.targets.sus).filter(([, v]) => v !== '' && v != null).map(([y, v]) => [+y, +v]));
   const chart = trendChart({
     kind: 'sus', color: '#5B3FA8', aria: 'Tren ESG risk score Sustainalytics',
-    points: shown.map((e) => ({ x: e.editionYear, value: e.score, label: fmtNum(e.score), sub: e.dataFY ? `data FY${e.dataFY}` : (e.summaryOnly ? 'ringkasan momentum' : '') })),
+    points: shown.map((e) => ({ x: e.editionYear, value: e.score, label: fmtNum(e.score), sub: e.dataFY ? `FY${e.dataFY}${e.summaryOnly ? ' · ringkas' : ''}` : (e.summaryOnly ? 'ringkasan momentum' : '') })),
     projection: proj ? { x: s.targetYear, mid: proj.mid, lo: proj.opt, hi: proj.pes, label: fmtNum(proj.mid), range: `${fmtNum(proj.opt)}–${fmtNum(proj.pes)}`, sub: s.sr ? `data FY${s.sr.year} · SR ${s.sr.year}` : 'simulasi' } : null,
     targets, events: evs
   });
@@ -85,11 +96,11 @@ function tabSus() {
   const lower = proj ? [40, 30, 20, 10].find((b) => proj.mid >= b) : null;
   const lowerName = lower != null ? scoreCategory(lower - 0.01) : null;
   const cards = `
-    <div class="stat"><div class="k">Risk score ${L.editionYear}</div><div class="v serif">${fmtNum(L.score)}</div><div class="d ${delta < 0 ? 'good' : delta > 0 ? 'bad' : ''}">${esc(L.category || scoreCategory(L.score))}${delta != null ? ` · ${delta < 0 ? '▲ membaik' : delta > 0 ? '▼ memburuk' : 'tetap'} ${Math.abs(delta).toFixed(1)}` : ''}</div></div>
+    <div class="stat"><div class="k">Risk Score · Full Update ${L.editionYear}</div><div class="v serif">${fmtNum(L.score)}</div><div class="d ${delta < 0 ? 'good' : delta > 0 ? 'bad' : ''}">${esc(L.category || scoreCategory(L.score))}${delta != null ? ` · ${delta < 0 ? '▲ membaik' : delta > 0 ? '▼ memburuk' : 'tetap'} ${Math.abs(delta).toFixed(1)}` : ''}</div></div>
     <div class="stat proj-s"><div class="k">Proyeksi ${s.targetYear || ''}</div>${proj ? `<div class="v serif">${fmtNum(proj.mid)}</div><div class="d">${scoreCategory(proj.mid)} · rentang ${fmtNum(proj.opt)}–${fmtNum(proj.pes)}</div>` : `<div class="d">Upload SR tahun ${s.latest ? s.latest.dataFY + 1 : 'berikutnya'} untuk proyeksi.</div>`}</div>
     <div class="stat"><div class="k">Exposure / Management</div><div class="v serif sm">${fmtNum(L.exposure && L.exposure.score)} / ${fmtNum(L.management && L.management.score)}</div><div class="d">${esc((L.exposure && L.exposure.category) || '')}${L.exposure && L.exposure.momentum != null ? ` (${signed(L.exposure.momentum)})` : ''} / ${esc((L.management && L.management.category) || '')}${L.management && L.management.momentum != null ? ` (${signed(L.management.momentum)})` : ''}</div></div>
     <div class="stat ${tNext && !tNext.ok ? 'warn' : ''}"><div class="k">${tNext ? `Target ${s.targetYear}` : lowerName ? `Jarak ke Kategori ${lowerName}` : 'Peringkat'}</div>${tNext ? `<div class="v serif sm">${tNext.ok ? 'Diproyeksi tercapai' : 'Belum tercapai'}</div><div class="d">Target ${fmtNum(tNext.target)} · selisih ${signed(tNext.gap)}</div>` : lowerName ? `<div class="v serif sm">${(proj.mid - lower + 0.01).toFixed(1)} poin</div><div class="d">penurunan yang dibutuhkan dari proyeksi${L.rank && L.rank.subindustry ? ` · peringkat subindustri ${L.rank.subindustry.rank}/${L.rank.subindustry.total}` : ''}</div>` : `<div class="v serif sm">${L.rank && L.rank.subindustry ? `${L.rank.subindustry.rank}/${L.rank.subindustry.total}` : '–'}</div><div class="d">subindustri</div>`}</div>`;
-  const banner = `<div class="banners">${pill('info', `Sumber: ${s.latest ? `laporan Sustainalytics, pembaruan ${fmtDate(s.latest.lastUpdate)}` : 'data manual'}`)}${s.latest ? `<span class="muted small">Edisi ${s.latest.editionYear} memakai data FY${s.latest.dataFY}${s.sr ? `. Proyeksi ${s.targetYear} memakai SR ${s.sr.year}.` : '.'}</span>` : ''}</div>`;
+  const banner = `<div class="banners">${pill('info', `Sumber: ${s.latest ? `laporan Sustainalytics, pembaruan ${fmtDate(s.latest.lastUpdate)}` : 'data manual'}`)}</div>` + (s.latest ? fullUpdateNote(s) : '');
   const warn = s.latest && s.latest.warnings && s.latest.warnings.length ? `<div class="note warn-note">${s.latest.warnings.map(esc).join('<br>')}</div>` : '';
   return banner + warn + `<div class="row"><section class="card chart-card"><div class="card-head"><div><h2>Tren ESG Risk Score</h2><div class="muted small">Makin rendah makin baik. Pita warna = kategori risiko.</div></div>${legend('#5B3FA8')}</div>${chart}</section><aside class="stats">${cards}</aside></div>` + (s.latest ? meiTable(s) : '');
 }
@@ -172,7 +183,7 @@ function tabMsci() {
     const t = P.targets.msci[a.date.slice(0, 4)];
     if (t) targets[i] = minScoreOf(t);
     const bad = checks[a.date] && checks[a.date].status === 'tidak-sesuai';
-    return { x: i, value: a.ias, label: `${fmtNum(a.ias, 2)} · ${a.letter || letterFromIas(a.ias)}${bad ? '*' : ''}`, flag: bad, sub: 'rating action' };
+    return { x: i, value: a.ias, label: `${fmtNum(a.ias, 2)} · ${a.letter || letterFromIas(a.ias)}${bad ? '*' : ''}`, flag: bad, sub: a.dataFY ? `data FY${a.dataFY}` : 'rating action' };
   });
   const hasInd = ind && ind.ias != null && U && (!L || U.date > L.date);
   let projection = null;
@@ -202,6 +213,8 @@ function tabMsci() {
     <div class="stat proj-m"><div class="k">${hasInd ? (ind.simChanged ? 'Proyeksi Simulasi' : `Indikasi Terkini · ${fmtDate(U.date)}`) : 'Indikasi Terkini'}</div>${hasInd ? `<div class="v serif">${esc(ind.letter)}</div><div class="d">IAS indikatif ${fmtNum(ind.ias, 2)} (${fmtNum(ind.lo, 2)}–${fmtNum(ind.hi, 2)}) · ${ind.changes ? `berpotensi berubah dari ${esc(ind.current)}` : 'huruf tetap'}</div>` : '<div class="d">Belum ada update laporan setelah rating action terakhir.</div>'}</div>
     <div class="stat ${tS && !tS.ok ? 'warn' : ''}"><div class="k">Target ${tYear}</div>${tS ? `<div class="v serif sm">${tS.ok ? (hasInd ? 'Diproyeksi sesuai' : 'Sesuai target') : 'Belum sesuai'}</div><div class="d">Target ${esc(tS.target)} (IAS ≥ ${tS.min.toFixed(2)})</div>` : '<div class="d">Target belum ditetapkan di halaman Target KPI.</div>'}</div>
     <div class="stat ${safe != null && safe < 0.3 ? 'warn' : ''}"><div class="k">Margin Peringkat (Bawah / Atas)</div><div class="v serif sm">${safe != null ? safe.toFixed(2) : '–'} / ${nextUp ? '+' + (nextUp - ref).toFixed(2) : '–'}</div><div class="d">poin IAS ke huruf bawah / atas${hasInd ? ' (dari IAS indikatif)' : ''}</div></div>`;
+  const srY = years(P.sr).pop();
+  const fyNote = L.dataFY ? `<div class="note ${srY && L.dataFY < srY ? 'warn-note' : ''}"><b>${srY && L.dataFY < srY ? `Rating MSCI belum mencerminkan SR ${srY}.` : `Rating MSCI memakai data FY${L.dataFY}.`}</b> Rating action ${fmtDate(L.date)} memakai data kinerja FY${L.dataFY} (Sustainability Report ${L.dataFY}).${srY && L.dataFY < srY ? ` Rating action berikutnya diperkirakan memakai SR ${srY}; indikasi dari SR ${srY} ditampilkan di detail key issue dan Analisis Gap MSCI.` : ''}</div>` : '';
   const staleNote = hasInd && ind.stale ? `<div class="note warn-note"><b>WAKIS telah diperbarui, IAS belum.</b> IAS di laporan (${fmtNum(ind.iasReported, 2)}) masih nilai saat rating action ${fmtDate(ind.ratingDate)}, sedangkan WAKIS sudah diperbarui ke ${fmtNum(ind.wakisReported, 1)} per ${fmtDate(U.date)}${ind.wakisCalc != null ? ` (dihitung dari key issue: ${ind.wakisCalc.toFixed(2)})` : ''}. Dengan batas industri ${ind.min}–${ind.max}, IAS indikatif ${ind.ias.toFixed(2)} → <b>${esc(ind.letter)}</b>${ind.changes ? ` (${letterIndex(ind.letter) > letterIndex(ind.current) ? 'naik' : 'turun'} dari ${esc(ind.current)} bila rating action dilakukan dengan data ini)` : ''}. Sesuai catatan MSCI di laporan: WAKIS dinamis mengikuti tanggal update, IAS statis mengikuti tanggal rating.</div>` : '';
   const chkRows = m.checks.filter((c) => c.ias != null).map((c) => `<div class="trow chk ${c.status === 'tidak-sesuai' ? 'hl' : ''}"><span class="b">${fmtDate(c.date)}</span><span>${esc(c.letter || '–')}</span><span>${fmtNum(c.ias, 2)}</span><span>${esc(c.expected || '–')}</span><span>${c.iasCalc != null ? c.iasCalc.toFixed(2) : '–'}</span><span class="${c.status === 'sesuai' ? 'good' : c.status === 'tidak-sesuai' ? 'bad' : 'muted'}">${c.status === 'tidak-sesuai' ? '<b>Rating belum mutakhir terhadap IAS.</b> ' : ''}${esc(c.note)}${c.extra ? `<br>${esc(c.extra)}` : ''}</span></div>`).join('')
     + (hasInd && !ind.simChanged ? `<div class="trow chk ${ind.stale && ind.changes ? 'hl' : ''}"><span class="b">Update ${fmtDate(U.date)}</span><span>${esc(ind.current)}</span><span>${fmtNum(ind.iasReported, 2)}</span><span>${esc(ind.rawLetter)}</span><span>${ind.ias.toFixed(2)}</span><span class="${ind.stale && ind.changes ? 'bad' : ind.stale ? '' : 'good'}">${ind.stale ? (ind.changes ? `<b>Rating belum mutakhir terhadap IAS.</b> IAS di laporan masih ${fmtNum(ind.iasReported, 2)} (statis sejak ${fmtDate(ind.ratingDate)}), sedangkan WAKIS terbaru menghasilkan IAS ${ind.ias.toFixed(2)} = ${esc(ind.letter)}. Huruf ${esc(ind.current)} di laporan belum mencerminkan skor terbaru.` : `IAS belum diperbarui sejak ${fmtDate(ind.ratingDate)}, tetapi hitungan dari WAKIS terbaru masih memberi huruf ${esc(ind.letter)}.`) : 'Sesuai.'}</span></div>` : '');
@@ -226,7 +239,7 @@ function tabMsci() {
   }).join('');
   const hist = (P.msciHistory || []).filter((h) => h.kind === 'action');
   const summary = (L.summary || []).length ? `<section class="card"><h2>Ringkasan Rating Action ${fmtDate(L.date)}</h2><div class="summary">${L.summary.map((s) => `<p>${esc(s)}</p>`).join('')}</div><p class="muted small">Ringkasan dari laporan MSCI (bahasa asli).</p></section>` : '';
-  return `<div class="banners">${pill('info', `Sumber: ${esc(L.source || 'laporan MSCI')}`)}${U ? `<span class="muted small">Rating action terakhir ${fmtDate(L.date)} · update laporan ${fmtDate(U.date)}${U.modelVersion ? ` · model ${esc(U.modelVersion)}` : ''}</span>` : ''}</div>${staleNote}
+  return fyNote + `<div class="banners">${pill('info', `Sumber: ${esc(L.source || 'laporan MSCI')}`)}${U ? `<span class="muted small">Rating action terakhir ${fmtDate(L.date)} · update laporan ${fmtDate(U.date)}${U.modelVersion ? ` · model ${esc(U.modelVersion)}` : ''}</span>` : ''}</div>${staleNote}
     <div class="row"><section class="card chart-card"><div class="card-head"><div><h2>Tren MSCI ESG Rating</h2><div class="muted small">Industry-Adjusted Score per rating action. Pita warna = batas tiap huruf.</div></div>${legend('#1F3A68')}</div>${chart}${points.some((p) => p.flag) ? '<div class="small bad">* Huruf di laporan tidak sesuai hitungan IAS. Lihat rekonsiliasi di bawah.</div>' : ''}</section><aside class="stats">${cards}</aside></div>
     <section class="card"><div class="card-head"><h2>Rekonsiliasi Rating terhadap Skor IAS</h2>${m.checks.some((c) => c.status === 'tidak-sesuai') || (hasInd && ind.stale && ind.changes) ? pill('warn', 'Terdapat rating belum mutakhir') : pill('ok', 'Seluruhnya sesuai')}</div>
       <div class="scroll"><div class="tbl" style="min-width:960px"><div class="thead chk"><span>Tanggal</span><span>Rating di Laporan</span><span>IAS di Laporan</span><span>Rating sesuai IAS</span><span>IAS dari WAKIS</span><span>Status</span></div>${chkRows}</div></div>
@@ -238,6 +251,7 @@ function tabMsci() {
 }
 
 function msciDetail(k, L, base) {
+  const m2 = msciModel(P);
   const srYear = years(P.sr).pop();
   const sr = srYear ? ui.srTexts[srYear] : null;
   const ex = sr ? searchExcerpts(sr, k.name.replace(/Pillar/, '').split(/[\s&]+/).filter((w) => w.length > 3), 2) : [];
@@ -247,6 +261,7 @@ function msciDetail(k, L, base) {
   const per = iasPerPoint(k.weight, min, max);
   return `<div class="detail"><p>${esc(MSCI_KI[k.name] || 'Penjelasan belum ada di kamus. Tambahkan di js/data/dictionary.js.')}${per != null ? ` <span class="muted">Setiap kenaikan 1 poin skor menambah IAS sekitar ${per.toFixed(2)}.</span>` : ''}${k.industryAvg != null ? ` <span class="muted">Rata-rata industri ${k.industryAvg}.</span>` : ''}</p>
     ${(k.notes || []).length ? `<div class="recs"><div class="k">Catatan MSCI</div><ul>${k.notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul></div>` : ''}
+    ${(m2.srSignals[k.name] || []).length ? `<div class="recs"><div class="k">Indikasi dari SR ${m2.srNew} (belum tercermin di rating)</div><ul>${m2.srSignals[k.name].map((x) => `<li class="${x.dir === 'up' ? 'good' : x.dir === 'down' ? 'bad' : ''}">${esc(x.text)}</li>`).join('')}</ul></div>` : ''}
     ${paras.length ? `<div class="excerpts"><div class="k">Justifikasi MSCI pada rating action ${fmtDate(L.date)}</div>${paras.map((p) => `<blockquote><span class="src">Laporan MSCI</span>${esc(p)}</blockquote>`).join('')}</div>` : ''}
     ${ex.length ? `<div class="excerpts"><div class="k">Praktik Eksisting (kutipan otomatis)</div>${ex.map((x) => `<blockquote><span class="src">SR ${srYear} hal. ${x.page}</span>${esc(x.text)}</blockquote>`).join('')}</div>` : ''}
     <div class="recs"><div class="k">Rekomendasi</div><p>${esc(msciRec(k.name))}</p></div></div>`;
@@ -284,7 +299,7 @@ function gapMsci(list) {
     <span>${g.delta == null || Math.abs(g.delta) < 0.05 ? '<span class="lbl na">–</span>' : g.delta > 0 ? `<span class="lbl up">▲ ${signed(g.delta)}</span>` : `<span class="lbl down">▼ ${signed(g.delta)}</span>`}</span>
     <span>${g.industryAvg != null ? `${fmtNum(g.industryAvg)} <span class="${g.gapAvg < 0 ? 'bad' : 'good'} small">(${signed(g.gapAvg)})</span>` : '–'}</span>
     <span class="m">${g.perPoint != null ? `+${g.perPoint.toFixed(2)} per +1 poin${g.gainToAvg ? `<br><b class="good">+${g.gainToAvg.toFixed(2)}</b> bila setara rata-rata industri` : ''}` : 'Melalui Governance Pillar'}</span>
-    <span class="m">${[...g.notes.map((n) => `• ${esc(n)}`), ...g.justification.map((t) => esc(t))].join('<br>') || '–'}</span><span>${esc(g.rec)}</span></div>`).join('');
+    <span class="m">${[...g.notes.map((n) => `• ${esc(n)}`), ...g.justification.map((t) => esc(t))].join('<br>') || '–'}${g.srSignals.length ? `<div class="srsig"><b>Indikasi SR ${g.srYear}:</b> ${g.srSignals.map((x) => `<span class="${x.dir === 'up' ? 'good' : x.dir === 'down' ? 'bad' : ''}">${esc(x.text)}</span>`).join(' ')}</div>` : ''}</span><span>${esc(g.rec)}</span></div>`).join('');
   return `<section class="card"><div class="card-head"><div><h2>Analisis Gap MSCI</h2><div class="muted small">Rating action ${fmtDate(m.latest.date)} (${esc(m.latest.letter || '–')})${m.latestUpdate ? ` · data key issue per ${fmtDate(m.latestUpdate.date)}` : ''}${ind && ind.ias != null ? ` · IAS indikatif ${ind.ias.toFixed(2)} (${esc(ind.letter)})` : ''}. Dampak ke IAS dihitung dari bobot key issue dan batas industri.</div></div></div>
     <div class="scroll"><div class="tbl" style="min-width:1120px"><div class="thead gapm"><span>Prioritas</span><span>Key Issue</span><span>Bobot</span><span>Skor Terkini</span><span>Sejak Rating Action</span><span>Rata-rata Industri</span><span>Dampak ke IAS</span><span>Justifikasi & Catatan MSCI</span><span>Rekomendasi</span></div>${rows}</div></div>
     <div class="note">Tinggi = skor turun ≥ 0,3 sejak rating action, atau tertinggal ≥ 1 poin dari rata-rata industri pada key issue berbobot besar. Sedang = di bawah rata-rata industri. Rendah = setara atau di atas rata-rata; fokus mempertahankan.</div></section>`;
@@ -310,7 +325,7 @@ function latestReports() {
   const s = susModel(P), m = msciModel(P);
   return {
     sus: s.latest ? { update: s.latest.lastUpdate, full: s.latest.fullUpdate, edition: s.latest.editionYear, fy: s.latest.dataFY, doc: pick('sustainalytics') } : null,
-    msci: m.latest ? { update: m.latestUpdate ? m.latestUpdate.date : null, action: m.latest.date, letter: m.latest.letter, doc: pick('msci') } : null,
+    msci: m.latest ? { update: m.latestUpdate ? m.latestUpdate.date : null, action: m.latest.date, letter: m.latest.letter, fy: m.latest.dataFY, doc: pick('msci') } : null,
     sr: years(P.sr).pop() || null
   };
 }
@@ -320,8 +335,8 @@ function latestStrip() {
   if (!L.sus && !L.msci && !L.sr) return '';
   const item = (title, main, sub) => `<div class="lr"><div class="k">${title}</div><div class="b">${main}</div><div class="muted small">${sub}</div></div>`;
   return `<section class="latest" aria-label="Laporan terakhir">
-    ${L.sus ? item('Sustainalytics · Pembaruan Terakhir', fmtDate(L.sus.update), `Edisi ${L.sus.edition} · full update ${fmtDate(L.sus.full)} · data FY${L.sus.fy}`) : item('Sustainalytics', 'Belum ada', 'Upload laporan di halaman Dokumen')}
-    ${L.msci ? item('MSCI · Pembaruan Terakhir', L.msci.update ? fmtDate(L.msci.update) : '–', `Rating action ${fmtDate(L.msci.action)} (${esc(L.msci.letter || '–')})`) : item('MSCI', 'Belum ada', 'Upload laporan di halaman Dokumen')}
+    ${L.sus ? item('Sustainalytics · Pembaruan Terakhir', fmtDate(L.sus.update), `Full update ${L.sus.edition} (${fmtDate(L.sus.full)}) · data FY${L.sus.fy}${L.sus.edition < new Date().getFullYear() ? ` · full update ${new Date().getFullYear()} belum terbit` : ''}`) : item('Sustainalytics', 'Belum ada', 'Upload laporan di halaman Dokumen')}
+    ${L.msci ? item('MSCI · Pembaruan Terakhir', L.msci.update ? fmtDate(L.msci.update) : '–', `Rating action ${fmtDate(L.msci.action)} (${esc(L.msci.letter || '–')})${L.msci.fy ? ` · data FY${L.msci.fy}` : ''}`) : item('MSCI', 'Belum ada', 'Upload laporan di halaman Dokumen')}
     ${item('Sustainability Report Terbaru', L.sr ? `SR ${L.sr}` : 'Belum ada', L.sr ? `Data FY${L.sr}` : 'Upload SR di halaman Dokumen')}
   </section>`;
 }
@@ -391,15 +406,17 @@ function coverage() {
   const ys = [...years(P.sr), ...years(P.sus), ...msciYears];
   const s = susModel(P);
   if (s.latest) ys.push(s.targetYear);
-  const all = ys.length ? Array.from({ length: Math.min(8, Math.max(...ys) - Math.min(...ys) + 1) }, (_, i) => Math.max(...ys) - Math.min(7, Math.max(...ys) - Math.min(...ys)) + i) : [];
+  const span = ys.length ? Math.min(6, Math.max(...ys) - Math.min(...ys) + 1) : 0;
+  const all = ys.length ? Array.from({ length: span }, (_, i) => Math.max(...ys) - span + 1 + i) : [];
   const cell = (kind, txt) => `<span class="cov ${kind}">${txt}</span>`;
   const row = (label, fn) => `<span class="cov-l">${label}</span>${all.map(fn).join('')}`;
   return `<h2>Kelengkapan Data</h2><p class="muted small">Tahun data dibaca dari tiap laporan. Kolom bertambah sendiri saat ada dokumen tahun baru.</p>
     ${all.length ? `<div class="covgrid" style="grid-template-columns:1.6fr repeat(${all.length},minmax(0,1fr))"><span></span>${all.map((y) => `<span class="muted small c">${y}</span>`).join('')}
     ${row('Sustainability Report', (y) => (P.sr[y] ? cell('yes', 'Ada') : cell('no', '–')))}
-    ${row('Sustainalytics', (y) => (P.sus[y] ? cell('yes', P.sus[y].summaryOnly ? 'Ringkas' : 'Ada') : s.latest && y === s.targetYear && s.hasProjection ? cell('proj-s', 'Proyeksi') : cell('no', '–')))}
-    ${row('MSCI', (y) => { const n = byDate(P.msci).filter((a) => a.date.startsWith(String(y))); return n.length ? cell('yes', n.map((a) => a.letter || '?').join(' → ')) : byDate(P.msciUpdates).some((u) => u.date.startsWith(String(y))) ? cell('proj-m', 'Indikasi') : cell('no', '–'); })}</div>` : '<p class="muted">Belum ada data.</p>'}
-    <p class="muted small">Metodologi: ${P.methodology.sustainalytics ? `Sustainalytics v${esc(P.methodology.sustainalytics.version)}` : 'Sustainalytics belum diupload'} · ${P.methodology.msci ? `MSCI ${esc(P.methodology.msci.version)}` : 'MSCI belum diupload'}</p>`;
+    ${row('Sustainalytics', (y) => (P.sus[y] ? (P.sus[y].summaryOnly ? `<span class="cov yes" title="Hanya angka ringkas dari bagian momentum laporan tahun berikutnya">Ada*</span>` : cell('yes', 'Ada')) : s.latest && y === s.targetYear && s.hasProjection ? `<span class="cov proj-s" title="Proyeksi full update berikutnya dari SR terbaru">Proy.</span>` : cell('no', '–')))}
+    ${row('MSCI', (y) => { const n = byDate(P.msci).filter((a) => a.date.startsWith(String(y))); return n.length ? `<span class="cov yes" title="${esc(n.map((a) => `${fmtDate(a.date)}: ${a.letter || '?'}`).join(' · '))}">${esc(n[n.length - 1].letter || '?')}${n.length > 1 ? `<sup>${n.length}×</sup>` : ''}</span>` : byDate(P.msciUpdates).some((u) => u.date.startsWith(String(y))) ? cell('proj-m', 'Indikasi') : cell('no', '–'); })}</div>` : '<p class="muted">Belum ada data.</p>'}
+    <p class="muted small">Metodologi: ${P.methodology.sustainalytics ? `Sustainalytics v${esc(P.methodology.sustainalytics.version)}` : 'Sustainalytics belum diunggah'} · ${P.methodology.msci ? `MSCI ${esc(P.methodology.msci.version)}` : 'MSCI belum diunggah'}</p>
+    <p class="muted small">* Angka ringkas dari laporan tahun berikutnya. Untuk MSCI ditampilkan rating terakhir di tahun tersebut; angka kecil menunjukkan jumlah rating action. Arahkan kursor untuk detail.</p>`;
 }
 
 function websiteCard() {
@@ -534,7 +551,7 @@ async function commit(r, pages, name, hash, b) {
     const proj = P.projections.sus[y];
     P.sus[y] = Object.assign({}, r, { source: `Laporan PDF (${name})` });
     for (const h of r.history || []) {
-      if (h.year !== y && (!P.sus[h.year] || P.sus[h.year].summaryOnly)) P.sus[h.year] = { editionYear: h.year, score: h.score, category: scoreCategory(h.score), exposure: { score: h.exposure }, management: { score: h.management }, summaryOnly: true, source: `Angka ringkas di laporan ${y}` };
+      if (h.year !== y && (!P.sus[h.year] || P.sus[h.year].summaryOnly)) P.sus[h.year] = { editionYear: h.year, score: h.score, category: scoreCategory(h.score), exposure: { score: h.exposure }, management: { score: h.management }, summaryOnly: true, dataFY: r.dataFY != null ? r.dataFY - (y - h.year) : null, source: `Angka ringkas di laporan ${y}` };
     }
     for (const mei of r.meis) for (const ev of mei.riskEvents || []) {
       if (['Significant', 'High', 'Severe'].includes(ev.category) && !P.events.some((e) => e.text.includes(ev.name) && +e.year === y)) P.events.push({ id: crypto.randomUUID(), year: y, provider: 'Sustainalytics', text: `${ev.name}: ${ev.category}`, source: 'Laporan Sustainalytics', docHash: hash });
@@ -550,12 +567,12 @@ async function commit(r, pages, name, hash, b) {
       if (!snap || !snap.date) continue;
       const old = P.msci[snap.date];
       if (old && old.fromUpdate && old.fromUpdate > upd) continue; // data dari laporan yang lebih baru dipertahankan
-      P.msci[snap.date] = Object.assign({}, old || {}, { date: snap.date, letter: snap.letter, ias: snap.ias, min: snap.min, max: snap.max, wakis: snap.wakis, keyIssues: snap.keyIssues, source: src, fromUpdate: upd });
+      P.msci[snap.date] = Object.assign({}, old || {}, { date: snap.date, letter: snap.letter, ias: snap.ias, min: snap.min, max: snap.max, wakis: snap.wakis, keyIssues: snap.keyIssues, source: src, fromUpdate: upd }, snap === r.last && r.dataFY ? { dataFY: r.dataFY } : {});
     }
     if (r.last && r.last.date && r.summary) P.msci[r.last.date].summary = r.summary;
     if (r.update && r.update.date) {
       const before = P.msciUpdates[r.update.date];
-      P.msciUpdates[r.update.date] = Object.assign({}, r.update, { ratingDate: r.ratingDate, modelVersion: r.modelVersion, source: src });
+      P.msciUpdates[r.update.date] = Object.assign({}, r.update, { ratingDate: r.ratingDate, modelVersion: r.modelVersion, dataFY: r.dataFY, source: src });
       if (before) b.notes.push(`Update ${r.update.date} sudah ada dan diganti dengan file ini.`);
     }
     for (const h of r.history || []) if (!P.msciHistory.some((x) => x.date === h.date && x.label === h.label)) P.msciHistory.push(Object.assign({ src: name }, h));
@@ -698,5 +715,6 @@ async function loadWebsite() {
   } catch (e) { /* belum ada data website */ }
 }
 
+saveProject(P);
 route();
 Promise.all([loadTexts(), loadWebsite()]).then(render);

@@ -6,6 +6,7 @@ const KEY = 'esg-rating-analyzer:project:v1';
 export function emptyProject() {
   return {
     version: 1,
+    schema: 2,
     settings: { company: 'PT Pertamina (Persero)', website: 'https://www.pertamina.com' },
     docs: {},            // hash → { name, type, label, year, addedAt, duplicateOf }
     sus: {},             // tahun edisi → hasil parser Sustainalytics (atau ringkas)
@@ -26,7 +27,8 @@ export function loadProject() {
   try {
     const raw = localStorage.getItem(KEY);
     if (!raw) return emptyProject();
-    return migrate(Object.assign(emptyProject(), JSON.parse(raw)));
+    const data = JSON.parse(raw);
+    return migrate(Object.assign(emptyProject(), data, { schema: data.schema || 1 }));
   } catch (e) {
     console.warn('Proyek tersimpan tidak bisa dibaca', e);
     return emptyProject();
@@ -41,6 +43,34 @@ export function migrate(p) {
     fixed[date] = Object.assign({}, v, { date });
   }
   p.msci = fixed;
+  if (!p.schema || p.schema < 2) {
+    // v1.5: edisi Sustainalytics memakai tahun full update, bukan label tahun momentum.
+    const sus = {};
+    const shiftOf = {};
+    for (const [k, v] of Object.entries(p.sus || {})) {
+      if (v.summaryOnly || !v.fullUpdate) continue;
+      const y = +v.fullUpdate.slice(0, 4);
+      shiftOf[k] = y - +k;
+      sus[y] = Object.assign({}, v, { editionYear: y, momentumYear: v.momentumYear || +k });
+    }
+    for (const [k, v] of Object.entries(p.sus || {})) {
+      if (!v.summaryOnly && v.fullUpdate) continue;
+      const src = /laporan (\d{4})/.exec(v.source || '');
+      const shift = src && shiftOf[src[1]] != null ? shiftOf[src[1]] : 0;
+      const y = +k + shift;
+      if (!sus[y]) sus[y] = Object.assign({}, v, { editionYear: y, source: src && shift ? v.source.replace(src[1], String(+src[1] + shift)) : v.source });
+    }
+    p.sus = sus;
+    p.projections = Object.assign({ sus: {}, msci: {} }, p.projections, { sus: {} });
+    for (const d of Object.values(p.docs || {})) {
+      if ((d.type === 'sustainalytics' || d.provider === 'sustainalytics') && d.year != null && shiftOf[d.year] != null) {
+        d.year += shiftOf[d.year];
+        if (d.label) d.label = d.label.replace(/\d{4}/, String(d.year));
+      }
+    }
+    for (const e of p.events || []) if (e.provider === 'Sustainalytics' && e.source === 'Laporan Sustainalytics') { const sh = shiftOf[e.year]; if (sh) e.year += sh; }
+    p.schema = 2;
+  }
   p.msciUpdates = p.msciUpdates || {};
   p.msciHistory = p.msciHistory || [];
   return p;
@@ -71,7 +101,7 @@ export function exportProjectFile(p) {
 export async function importProjectFile(file) {
   const data = JSON.parse(await file.text());
   if (!data || data.version !== 1 || !data.settings) throw new Error('File ini bukan file proyek ESG Rating Analyzer.');
-  return migrate(Object.assign(emptyProject(), data));
+  return migrate(Object.assign(emptyProject(), data, { schema: data.schema || 1 }));
 }
 
 export function download(blob, name) {

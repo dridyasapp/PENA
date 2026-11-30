@@ -204,7 +204,14 @@ export function parseSustainalytics(pages) {
     const yrs = momPage.map((l) => new RegExp(`^(\\d{4})\\s+${NUM}(?:\\s+\\(([+-]?\\d+\\.\\d)\\))?\\s+\\d{4}\\s+${NUM}(?:\\s+\\([+-]?\\d+\\.\\d\\))?\\s+\\d{4}\\s+${NUM}`).exec(l.trim())).filter(Boolean);
     r.history = yrs.map((m) => ({ year: +m[1], score: +m[2], exposure: +m[4], management: +m[5] }));
   }
-  r.editionYear = (r.history && r.history.length) ? Math.max(...r.history.map((h) => h.year)) : (r.lastUpdate ? +r.lastUpdate.slice(0, 4) : null);
+  // Tahun edisi = tahun full update (penilaian tahunan). Label tahun di bagian Momentum mengikuti
+  // tanggal last update, jadi bisa satu tahun lebih maju; riwayat momentum digeser ke tahun full update.
+  r.momentumYear = (r.history && r.history.length) ? Math.max(...r.history.map((h) => h.year)) : null;
+  r.editionYear = r.fullUpdate ? +r.fullUpdate.slice(0, 4) : (r.momentumYear || (r.lastUpdate ? +r.lastUpdate.slice(0, 4) : null));
+  if (r.history && r.momentumYear != null) {
+    const shift = r.editionYear - r.momentumYear;
+    r.history = r.history.map((h) => Object.assign({}, h, { year: h.year + shift, momentumLabel: h.year }));
+  }
 
   // Tahun data (FY) yang paling sering dipakai di laporan
   const fyCount = {};

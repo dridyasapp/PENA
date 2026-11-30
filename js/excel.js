@@ -30,11 +30,11 @@ export async function exportExcel(p) {
   ws1.addRow({ a: 'Perusahaan', b: p.settings.company });
   ws1.addRow({ a: 'Dibuat', b: new Date().toLocaleString('id-ID') });
   if (s.latest) {
-    ws1.addRow({ a: `Sustainalytics risk score ${s.latest.editionYear}`, b: s.latest.score, c: `${s.latest.category} · data FY${s.latest.dataFY} · update ${s.latest.lastUpdate || '-'}` });
+    ws1.addRow({ a: `Sustainalytics risk score (full update ${s.latest.editionYear})`, b: s.latest.score, c: `${s.latest.category} · full update ${s.latest.fullUpdate || '-'} · data FY${s.latest.dataFY} · pembaruan terakhir ${s.latest.lastUpdate || '-'}${s.latest.editionYear < new Date().getFullYear() ? ` · full update ${new Date().getFullYear()} belum terbit` : ''}` });
     if (s.hasProjection) ws1.addRow({ a: `Proyeksi Sustainalytics ${s.targetYear}`, b: +s.proj.mid.toFixed(2), c: `Rentang ${s.proj.opt.toFixed(2)}–${s.proj.pes.toFixed(2)} · ${scoreCategory(s.proj.mid)} · dasar SR ${s.sr ? s.sr.year : '-'} · estimasi, bukan nilai resmi` });
   }
   if (m.latest) {
-    ws1.addRow({ a: `MSCI rating action ${m.latest.date}`, b: m.latest.letter || '-', c: `IAS ${m.latest.ias ?? '-'} · WAKIS ${m.latest.wakis ?? '-'}` });
+    ws1.addRow({ a: `MSCI rating action ${m.latest.date}`, b: m.latest.letter || '-', c: `IAS ${m.latest.ias ?? '-'} · WAKIS ${m.latest.wakis ?? '-'}${m.latest.dataFY ? ` · data FY${m.latest.dataFY}` : ''}${m.srNew ? ` · belum mencerminkan SR ${m.srNew}` : ''}` });
     if (m.ind && m.ind.ias != null) ws1.addRow({ a: m.ind.simChanged ? 'Proyeksi MSCI (simulasi)' : `Indikasi MSCI per update ${m.latestUpdate.date}`, b: m.ind.letter, c: `IAS indikatif ${m.ind.ias.toFixed(2)} dari WAKIS ${m.ind.wakis.toFixed(2)} dan batas industri ${m.ind.min}–${m.ind.max}${m.ind.stale ? ' · IAS di laporan belum diperbarui sejak rating action' : ''} · estimasi` });
   }
   ws1.addRow({});
@@ -110,10 +110,10 @@ export async function exportExcel(p) {
   for (const g of gaps.filter((x) => x.provider === 'Sustainalytics')) ws5.addRow({ p: g.priority, n: g.name, m: g.meis.join(', '), raw: g.raw.join(', '), why: g.reason || '', sig: g.signal ? g.signal.text : '', pot: g.potential != null ? +g.potential.toFixed(2) : '', rec: g.rec });
   wrap(ws5);
   ws5.autoFilter = 'A1:H1';
-  const ws5b = sheet(wb, 'Gap MSCI', [['Prioritas', 'p', 11], ['Key Issue', 'n', 28], ['Bobot %', 'w', 9], ['Skor terkini', 's', 12], ['Skor saat rating action', 'a', 18], ['Perubahan', 'd', 11], ['Rata-rata industri', 'avg', 15], ['Selisih dari rata-rata', 'ga', 16], ['Dampak ke IAS per +1 poin', 'pp', 18], ['Tambahan IAS bila setara rata-rata', 'gain', 22], ['Justifikasi & catatan MSCI', 'why', 70], ['Rekomendasi', 'rec', 60]]);
-  for (const g of gaps.filter((x) => x.provider === 'MSCI')) ws5b.addRow({ p: g.priority, n: g.name, w: g.weight ?? 'bagian Governance', s: g.score, a: g.atAction ?? '', d: g.delta != null ? +g.delta.toFixed(2) : '', avg: g.industryAvg ?? '', ga: g.gapAvg != null ? +g.gapAvg.toFixed(2) : '', pp: g.perPoint != null ? +g.perPoint.toFixed(3) : '', gain: g.gainToAvg != null ? +g.gainToAvg.toFixed(2) : '', why: [...(g.notes || []), ...(g.justification || [])].join(' '), rec: g.rec });
+  const ws5b = sheet(wb, 'Gap MSCI', [['Prioritas', 'p', 11], ['Key Issue', 'n', 28], ['Bobot %', 'w', 9], ['Skor terkini', 's', 12], ['Skor saat rating action', 'a', 18], ['Perubahan', 'd', 11], ['Rata-rata industri', 'avg', 15], ['Selisih dari rata-rata', 'ga', 16], ['Dampak ke IAS per +1 poin', 'pp', 18], ['Tambahan IAS bila setara rata-rata', 'gain', 22], ['Justifikasi & catatan MSCI', 'why', 70], ['Indikasi dari SR terbaru', 'sr', 60], ['Rekomendasi', 'rec', 60]]);
+  for (const g of gaps.filter((x) => x.provider === 'MSCI')) ws5b.addRow({ p: g.priority, n: g.name, w: g.weight ?? 'bagian Governance', s: g.score, a: g.atAction ?? '', d: g.delta != null ? +g.delta.toFixed(2) : '', avg: g.industryAvg ?? '', ga: g.gapAvg != null ? +g.gapAvg.toFixed(2) : '', pp: g.perPoint != null ? +g.perPoint.toFixed(3) : '', gain: g.gainToAvg != null ? +g.gainToAvg.toFixed(2) : '', why: [...(g.notes || []), ...(g.justification || [])].join(' '), sr: (g.srSignals || []).map((x) => x.text).join(' '), rec: g.rec });
   wrap(ws5b);
-  ws5b.autoFilter = 'A1:L1';
+  ws5b.autoFilter = 'A1:M1';
 
   // 6. Proyeksi dan akurasi
   const ws6 = sheet(wb, 'Akurasi Proyeksi', [['Lembaga', 'pv', 16], ['Tahun', 'y', 9], ['Proyeksi', 'pr', 22], ['Aktual', 'ac', 16], ['Selisih', 'd', 10], ['Dalam rentang', 'in', 14]]);
