@@ -853,4 +853,101 @@ document.addEventListener('click', async (e) => {
   else if (act === 'tab') { ui.tab = v; render(); }
   else if (act === 'gap-tab') { ui.gapTab = v; render(); }
   else if (act === 'sus-filter') { ui.susFilter = v; render(); }
-  else if (act === 'msci-filter') { ui.msciFilter = v
+  else if (act === 'msci-filter') { ui.msciFilter = v; render(); }
+  else if (act === 'open-sus') { ui.openSus = ui.openSus === v ? null : v; render(); }
+  else if (act === 'open-msci') { ui.openMsci = ui.openMsci === v ? null : v; render(); }
+  else if (act === 'excel') { try { await exportExcel(P); toast('Laporan Excel dibuat.'); } catch (err) { toast('Gagal: ' + err.message); } }
+  else if (act === 'export-project') { exportProjectFile(P); }
+  else if (act === 'reset') { if (confirm('Hapus semua data proyek?')) { P = await resetProject(); ui.srTexts = {}; ui.batch = []; render(); } }
+  else if (act === 'add-sus') {
+    const y = +prompt('Tahun rating Sustainalytics:', String(new Date().getFullYear() - 2));
+    if (!y) return;
+    const score = parseFloat(prompt(`Risk score ${y}:`, ''));
+    P.sus[y] = Object.assign(P.sus[y] || {}, { editionYear: y, score: isNaN(score) ? null : score, category: scoreCategory(score), summaryOnly: true, source: 'Manual' });
+    persist(); render();
+  } else if (act === 'add-msci') {
+    const d = prompt('Tanggal rating action (YYYY-MM-DD):', `${new Date().getFullYear()}-01-01`);
+    if (!d || !/^\d{4}-\d{2}-\d{2}$/.test(d)) { if (d) toast('Format harus YYYY-MM-DD.'); return; }
+    P.msci[d] = P.msci[d] || { date: d, letter: '', ias: null, wakis: null, min: null, max: null, keyIssues: [], source: 'Manual' };
+    persist(); render();
+  } else if (act === 'del-sus') { if (confirm(`Hapus Sustainalytics ${v}?`)) { delete P.sus[v]; persist(); render(); } }
+  else if (act === 'del-msci') { if (confirm(`Hapus MSCI ${v}?`)) { delete P[t.dataset.store || 'msci'][v]; persist(); render(); } }
+  else if (act === 'del-doc') {
+    const d = P.docs[v];
+    if (!d || !confirm(`Hapus "${d.name}"?`)) return;
+    deleteDoc(v); persist(); toast('Dokumen dihapus.');
+  } else if (act === 'del-irrelevant') {
+    const list = Object.entries(P.docs).filter(([, d]) => docInfo(d).provider === 'unknown');
+    list.forEach(([h]) => deleteDoc(h));
+    persist(); toast(`${list.length} dokumen dihapus.`);
+  } else if (act === 'add-event') {
+    const text = document.getElementById('ev-text').value.trim();
+    if (!text) return;
+    P.events.push({ id: crypto.randomUUID(), year: +document.getElementById('ev-year').value, provider: document.getElementById('ev-prov').value, text, source: 'Manual' });
+    persist(); render();
+  } else if (act === 'del-event') { P.events = P.events.filter((x) => x.id !== v); persist(); render(); }
+});
+
+document.addEventListener('mouseover', (e) => {
+  const btn = e.target.closest('[data-act="help"]');
+  if (btn && (ui.helpKey !== btn.dataset.v || ui.helpAnchor !== btn)) {
+    ui.helpKey = btn.dataset.v;
+    ui.helpAnchor = btn;
+    render();
+  }
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && ui.helpKey) { ui.helpKey = null; ui.helpAnchor = null; render(); }
+});
+
+document.addEventListener('change', async (e) => {
+  const t = e.target;
+  if (t.id === 'file') { handleFiles(t.files); t.value = ''; return; }
+  if (t.id === 'import') {
+    try { P = await importProjectFile(t.files[0]); saveProject(P); await loadTexts(); toast('Proyek dimuat.'); render(); } catch (err) { toast(err.message); }
+    return;
+  }
+  const b = t.dataset.bind;
+  if (!b) return;
+  const num = t.value === '' ? '' : (t.dataset.type === 'text' || t.tagName === 'SELECT' ? t.value : +t.value);
+  if (b === 'ov-sus') { if (t.value === '') delete P.overrides.sus[t.dataset.key]; else P.overrides.sus[t.dataset.key] = Math.max(0, Math.min(100, +t.value)); }
+  else if (b === 'ov-msci') { if (t.value === '') delete P.overrides.msci[t.dataset.key]; else P.overrides.msci[t.dataset.key] = Math.max(0, Math.min(10, +t.value)); }
+  else if (b === 'target-msci') { if (t.value) P.targets.msci[t.dataset.v] = t.value; else delete P.targets.msci[t.dataset.v]; }
+  else if (b === 'target-sus') { if (t.value === '') delete P.targets.sus[t.dataset.v]; else P.targets.sus[t.dataset.v] = +t.value; }
+  else if (b === 'company') P.settings.company = t.value;
+  else if (b === 'website') P.settings.website = t.value;
+  else if (b === 'field') {
+    setPath(P, t.dataset.path, num === '' ? null : num);
+    const [kind, y] = t.dataset.path.split('.');
+    if (kind === 'sus' && P.sus[y]) P.sus[y].category = scoreCategory(P.sus[y].score);
+  }
+  persist();
+  render(true);
+});
+
+app.addEventListener('dragover', (e) => { const d = e.target.closest('#drop'); if (d) { e.preventDefault(); d.classList.add('over'); } });
+app.addEventListener('dragleave', (e) => { const d = e.target.closest('#drop'); if (d) d.classList.remove('over'); });
+app.addEventListener('drop', (e) => { const d = e.target.closest('#drop'); if (d) { e.preventDefault(); d.classList.remove('over'); handleFiles(e.dataTransfer.files); } });
+
+function route() {
+  const r = (location.hash.replace(/^#\/?/, '') || 'dashboard').split('/')[0];
+  ui.route = ['dashboard', 'dokumen', 'target', 'pengaturan'].includes(r) ? r : 'dashboard';
+  render();
+}
+window.addEventListener('hashchange', route);
+
+async function loadTexts() {
+  for (const y of years(P.sr)) if (!ui.srTexts[y]) { const t = await idbGet(`sr:${y}`); if (t) ui.srTexts[y] = t; }
+}
+
+async function loadWebsite() {
+  try {
+    const res = await fetch('data/website/index.json', { cache: 'no-store' });
+    if (res.ok) ui.web = await res.json();
+  } catch (e) {}
+}
+
+saveProject(P);
+route();
+Promise.all([loadTexts(), loadWebsite()]).then(render);
