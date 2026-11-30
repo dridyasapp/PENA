@@ -1,11 +1,4 @@
 // Parser laporan "ESG Ratings Report" MSCI (ekspor MSCI ESG Manager / ONE).
-// Diuji dengan laporan PT Pertamina (Persero) edisi 23 Jan 2026 dan 23 Nov 2026.
-//
-// Bagian penting di laporan:
-// - "ESG Rating drill down": tiga kolom (rating action sebelumnya, rating action terakhir, update terakhir)
-//   berisi huruf, Industry Adjusted Score (IAS), batas minimum/maksimum industri, WAKIS, dan skor key issue.
-// - Catatan MSCI: WAKIS bersifat dinamis (ikut tanggal update), sedangkan IAS statis (ikut tanggal rating).
-
 const MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
 const LETTER = '(AAA|AA|A|BBB|BB|B|CCC)';
 const clean = (s) => s.replace(/\s+/g, ' ').trim();
@@ -27,9 +20,8 @@ export function isMsciReport(pages) {
   return /MSCI/i.test(head) && /(RATING ACTION DATE|ESG Rating drill down|ESG Rating scorecard|Industry[- ]Adjusted Score)/i.test(head);
 }
 
-/** Baris angka di tabel drill down: tiga nilai (dengan atau tanpa bobot), lalu kolom selisih. */
 function drillValues(rest) {
-  const tokens = rest.trim().split(/\s{2,}|\s(?=[-\d])/).map((t) => t.trim()).filter(Boolean);
+  const tokens = rest.trim().split(/\s{2,}|\s(?=[-.\d])/).map((t) => t.trim()).filter(Boolean);
   const vals = [];
   for (let i = 0; i < tokens.length && vals.length < 3; i++) {
     const t = tokens[i];
@@ -40,6 +32,70 @@ function drillValues(rest) {
     else if (t === '-' && vals.length < 3) vals.push(null);
   }
   return vals;
+}
+
+function parseMsciSubIndicators(pages) {
+  const subItems = [];
+  const seen = new Set();
+  const lines = pages.flat().map((l) => l.trim()).filter(Boolean);
+
+  let currentKi = null;
+  const knownKis = [
+    'Carbon Emissions', 'Toxic Emissions & Waste', 'Biodiversity & Land Use',
+    'Water Stress', 'Health & Safety', 'Community Relations',
+    'Human Capital Development', 'Corporate Governance', 'Corporate Behavior'
+  ];
+
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    const kiMatch = knownKis.find((k) => new RegExp(`^${k.replace('&', '(?:&|and)')}(?:\s+Key Issue|\s+Pillar|\s+Details|\s+Scorecard)?$`, 'i').exec(l));
+    if (kiMatch) { currentKi = kiMatch; continue; }
+    if (/^Corporate Governance/i.test(l) && l.length < 45) currentKi = 'Corporate Governance';
+    if (/^Corporate Behavior/i.test(l) && l.length < 45) currentKi = 'Corporate Behavior';
+
+    const mPeer = /^([A-Z][A-Za-z0-9&,'’\/() \-]{3,65}?)\s{2,}(\d+(?:\.\d+)?)\s{2,}(\d+(?:\.\d+)?)(?:\s{2,}(.+))?$/.exec(l);
+    if (mPeer && currentKi) {
+      const name = clean(mPeer[1]);
+      if (!/^(Key Issue|Score|Weight|Industry|Average|Total|Pillar|As of|Page|Year|20\d\d)/i.test(name)) {
+        const score = +mPeer[2], peer = +mPeer[3];
+        if (score <= 10 && peer <= 10) {
+          const key = `${currentKi}::${name}`;
+          if (!seen.has(key)) {
+            seen.add(key);
+            const nextNote = mPeer[4] ? clean(mPeer[4]) : ((lines[i + 1] && /^[•●-]/.test(lines[i + 1])) ? clean(lines[i + 1].replace(/^[•●-]\s*/, '')) : '');
+            subItems.push({ keyIssue: currentKi, name, score, industryAvg: peer, deduction: null, note: nextNote });
+          }
+          continue;
+        }
+      }
+    }
+
+    const mDed = /^([A-Z][A-Za-z0-9&,'’\/() \-]{3,65}?)\s{2,}(-\d+(?:\.\d+)?)(?:\s{2,}(.+))?$/.exec(l);
+    if (mDed) {
+      const name = clean(mDed[1]), ded = +mDed[2];
+      if (ded < 0 && ded >= -5 && !/^(Change|Diff|Total|Net)/i.test(name)) {
+        const ki = currentKi && /Behavior|Governance/i.test(currentKi) ? currentKi : (/ethic|corrupt|bribe|whistle|fraud|anti-competitive/i.test(name) ? 'Corporate Behavior' : 'Corporate Governance');
+        const key = `${ki}::${name}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          const nextNote = mDed[3] ? clean(mDed[3]) : ((lines[i + 1] && /^[•●-]/.test(lines[i + 1])) ? clean(lines[i + 1].replace(/^[•●-]\s*/, '')) : '');
+          subItems.push({ keyIssue: ki, name, score: null, industryAvg: null, deduction: ded, note: nextNote });
+        }
+        continue;
+      }
+    }
+
+    const mFlag = /^([A-Z][A-Za-z0-9&,'’\/() \-]{4,60}?)\s{2,}(Flag|Deduction|Below Average|Laggard|Moderate|Limited|No Evidence|Partial)(?:\s{2,}(.+))?$/i.exec(l);
+    if (mFlag && currentKi) {
+      const name = clean(mFlag[1]);
+      const key = `${currentKi}::${name}`;
+      if (!seen.has(key) && !/^(Status|Assessment|Rating)/i.test(name)) {
+        seen.add(key);
+        subItems.push({ keyIssue: currentKi, name, score: null, industryAvg: null, deduction: null, flag: clean(mFlag[2]), note: mFlag[3] ? clean(mFlag[3]) : '' });
+      }
+    }
+  }
+  return subItems;
 }
 
 export function parseMsci(pages) {
@@ -54,14 +110,13 @@ export function parseMsci(pages) {
   const model = /MODEL VERSION:?\s*([\d.]+)/i.exec(text);
   if (model) r.modelVersion = model[1];
 
-  // Tabel drill down (bisa berlanjut ke beberapa halaman).
   const cols = [{}, {}, {}].map(() => ({ keyIssues: [] }));
   const dateIdx = lines.findIndex((l) => /As of prior rating action date/i.test(l));
   if (dateIdx >= 0) {
     const ds = [...(lines[dateIdx + 1] || '').matchAll(/([A-Za-z]{3}\.? \d{1,2}, \d{4})/g)].map((m) => toIso(m[1]));
     ds.forEach((d, i) => { if (cols[i]) cols[i].date = d; });
   } else warnings.push('Tabel "ESG Rating drill down" tidak ditemukan.');
-  const rowRe = (label) => new RegExp(`^${label}\\s{2,}(.+)$`);
+  const rowRe = (label) => new RegExp(`^${label}\s{2,}(.+)$`);
   const region = dateIdx >= 0 ? lines.slice(dateIdx, dateIdx + 260) : [];
   for (const raw of region) {
     const l = raw.trim();
@@ -72,8 +127,7 @@ export function parseMsci(pages) {
     else if ((m = rowRe('Ind\\w*\\s+M\\w*imum Score').exec(l))) drillValues(m[1]).forEach((v, i) => { if (v && v.score != null) cols[i].max = v.score; });
     else if ((m = rowRe('W\\w*ted[ -]Average Key Issue Score').exec(l))) drillValues(m[1]).forEach((v, i) => { if (v && v.score != null) cols[i].wakis = v.score; });
     else if ((m = /^([A-Z][A-Za-z&,'’ \-]+?) (Key Issue Score|Pillar Score\*?|Score)\s{2,}(-?\d.*)$/.exec(l))) {
-      const name = clean(m[1]);
-      const kind = m[2];
+      const name = clean(m[1]), kind = m[2];
       if (kind === 'Score' && !/^Corporate Behavio/.test(name)) continue;
       if (/^(Exposure|Management|Practices|Performance|Business Segment Exposure|Geographic Exposure)/.test(name)) continue;
       const vals = drillValues(m[3]);
@@ -85,7 +139,6 @@ export function parseMsci(pages) {
       });
     }
   }
-  // Key issue yang dipakai di WAKIS: E & S key issue + Governance Pillar. Pillar E dan S hanya informasi.
   for (const c of cols) {
     for (const k of c.keyIssues) if (k.pillar && !/^Governance/.test(k.name)) k.info = true;
   }
@@ -94,7 +147,6 @@ export function parseMsci(pages) {
   r.update = cols[2].date ? Object.assign({ kind: 'update' }, cols[2]) : null;
   if (r.update && r.last && r.update.letter == null) r.update.letter = r.last.letter;
 
-  // Bila drill down tidak ada, pakai halaman depan.
   if (!r.last) {
     const ias = /Industry[- ]Adjusted Score\s+(\d+(?:\.\d+)?)/i.exec(text);
     const wakis = /W\w*ted[- ]Average Key Issue Score\s+(\d+(?:\.\d+)?)/i.exec(text);
@@ -103,12 +155,11 @@ export function parseMsci(pages) {
     warnings.push('Huruf dan skor diambil dari halaman depan. Cek tabel ekstraksi.');
   }
 
-  // Scorecard: bobot, rata-rata industri, dan catatan perubahan per key issue.
   const sc = lines.findIndex((l) => /^ESG Rating scorecard/.test(l.trim()));
   r.scorecard = [];
   if (sc >= 0) {
     let cur = null;
-    for (let i = sc + 1; i < Math.min(lines.length, sc + 80); i++) {
+    for (let i = sc + 1; i < Math.min(lines.length, sc + 100); i++) {
       const l = lines[i].trim();
       if (/^\* denotes|^This table shows/.test(l)) break;
       const m = /^([A-Z][A-Za-z&,'’ \-]+?)\s{2,}(?:(\d+)%\s{2,})?(\d+(?:\.\d+)?)\s{2,}(\d+(?:\.\d+)?)(?:\s{2,}([▲▼]+\s?\d+(?:\.\d+)?))?(?:\s{2,}●\s*(.+))?$/.exec(l);
@@ -119,9 +170,12 @@ export function parseMsci(pages) {
       }
       const b = /^●\s*(.+)$/.exec(l) || /\s{2,}●\s*(.+)$/.exec(l);
       if (b && cur) cur.notes.push(clean(b[1]));
-      else if (cur && cur.notes.length && /^[a-z(0-9]/.test(l) && l.length < 120) cur.notes[cur.notes.length - 1] += ' ' + l;
+      else if (cur && cur.notes.length && /^[a-z(0-9]/.test(l) && l.length < 140) cur.notes[cur.notes.length - 1] += ' ' + l;
     }
   }
+
+  r.subIndicators = parseMsciSubIndicators(pages);
+
   const notesOf = (name) => {
     const s = r.scorecard.find((x) => x.name.toLowerCase() === name.toLowerCase());
     return s && s.notes.length ? s.notes : null;
@@ -129,13 +183,15 @@ export function parseMsci(pages) {
   for (const snap of [r.prior, r.last, r.update]) {
     if (!snap) continue;
     for (const k of snap.keyIssues) {
-      const s = r.scorecard.find((x) => x.name.toLowerCase() === k.name.replace(/ Pillar$/, '').toLowerCase());
+      const baseName = k.name.replace(/ Pillar$/, '').toLowerCase();
+      const s = r.scorecard.find((x) => x.name.toLowerCase() === baseName);
       if (s && s.industryAvg != null) k.industryAvg = s.industryAvg;
+      k.subIndicators = r.subIndicators.filter((sub) => sub.keyIssue.toLowerCase().includes(baseName) || baseName.includes(sub.keyIssue.toLowerCase()));
     }
+    snap.subIndicators = r.subIndicators;
   }
   if (r.update) for (const k of r.update.keyIssues) { const n = notesOf(k.name.replace(/ Pillar$/, '')); if (n) k.notes = n; }
 
-  // Ringkasan rating action (kolom kiri halaman 1).
   const left = (pages.columns && pages.columns[0] && pages.columns[0].left) || pages[0] || [];
   const a = left.findIndex((l) => /(upgraded|downgraded|maintained|affirmed)/i.test(l) && /'/.test(l));
   if (a >= 0) {
@@ -148,7 +204,6 @@ export function parseMsci(pages) {
     r.summary = out.join(' ').split('\n').map(clean).filter(Boolean);
   }
 
-  // Kontroversi terbaru.
   r.controversies = [];
   const ci = lines.findIndex((l) => /^Most recent controversies/.test(l.trim()));
   if (ci >= 0) {
@@ -164,7 +219,6 @@ export function parseMsci(pages) {
     }
   }
 
-  // Riwayat perubahan (bagian "Recent developments" di sebagian laporan).
   r.history = [];
   const seen = new Set();
   const hRe = /^([A-Z][a-z]{2} \d{1,2}, \d{4})\s{2,}(ESG Rating action|Data Update: [^\s].*?|Methodology Update: [^\s].*?)\s{2,}(?:(\d+(?:\.\d+)?)\s{2,})?(?:([▲▼]+\s?\d+(?:\.\d+)?)\s{2,})?(.+)$/;
@@ -187,7 +241,6 @@ export function parseMsci(pages) {
   }
   r.history.sort((a, b) => (a.date || '').localeCompare(b.date || ''));
 
-  // Tahun data (FY) yang dipakai MSCI: baris tahun pertama di tabel emisi GRK pada Key issue details.
   const ghg = lines.findIndex((l) => /GHG Emissions - metric tons CO2e/i.test(l));
   if (ghg >= 0) {
     for (let i = ghg + 1; i < Math.min(lines.length, ghg + 8); i++) {
