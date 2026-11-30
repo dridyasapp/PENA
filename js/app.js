@@ -1,4 +1,4 @@
-// ESG Rating Analyzer — Efektif, Cepat Dibaca, & 1-Click Cache Update.
+// ESG Rating Analyzer — Navigasi Ringkas, Repositori Dokumen & Pop-Up Anti-Kedip.
 import * as pdfjsLib from '../vendor/pdfjs/pdf.min.mjs';
 import { extractPages, sha256 } from './pdf-text.js';
 import { analyzeDocument } from './parsers/detect.js';
@@ -16,17 +16,16 @@ let P = loadProject();
 const ui = {
   route: 'dashboard',
   tab: 'sus',
+  cfgTab: 'docs',      // 'docs' = Repositori Dokumen, 'targets' = Target KPI, 'general' = Umum
   openSus: null,
   openMsci: null,
-  susFilter: 'weak',   // 'weak' = Perlu Perbaikan (<75), 'all' = Semua
-  msciFilter: 'all',   // 'weak' = Di Bawah Industri, 'all' = Semua
+  susFilter: 'weak',
+  msciFilter: 'all',
   batch: [],
   busy: false,
   srTexts: {},
   web: null,
-  toast: null,
-  helpKey: null,
-  helpAnchor: null
+  toast: null
 };
 const app = document.getElementById('app');
 
@@ -48,7 +47,7 @@ const HELP_TOPICS = {
   },
   'sus-proj': {
     title: 'Cara Hitung Proyeksi Sustainalytics',
-    body: `<p>Estimasi skor edisi berikutnya berdasarkan bukti kebijakan dan data terbaru dari <b>Sustainability Report (SR)</b> atau angka yang Anda masukkan di kolom <b>Simulasi</b>.</p>
+    body: `<p>Estimasi skor edisi berikutnya berdasarkan bukti kebijakan dan data terbaru dari <b>Sustainability Report (SR)</b> atau angka pada kolom <b>Simulasi</b>.</p>
            <p>Rentang angka (optimis–pesimis) mencerminkan potensi penurunan risiko jika indikator dengan sinyal positif diakui penilai.</p>`
   },
   'sus-exp-mgmt': {
@@ -100,35 +99,57 @@ const HELP_TOPICS = {
 };
 
 function helpBtn(key, label = '?') {
-  return `<button type="button" class="info-btn" data-act="help" data-v="${esc(key)}" title="Lihat penjelasan" aria-label="Penjelasan">${esc(label)}</button>`;
+  return `<button type="button" class="info-btn" data-act="help" data-v="${esc(key)}" aria-label="Penjelasan">${esc(label)}</button>`;
 }
 
 function helpPill(key, text) {
   return `<button type="button" class="info-pill" data-act="help" data-v="${esc(key)}">ⓘ ${esc(text)}</button>`;
 }
 
-function renderPopover() {
-  if (!ui.helpKey) return '';
-  const item = HELP_TOPICS[ui.helpKey];
-  if (!item) return '';
-  return `<div class="popover-card" id="help-popover" role="dialog">
-    <div class="popover-head"><span>${esc(item.title)}</span><button type="button" class="popover-close" data-act="close-help" aria-label="Tutup">&times;</button></div>
-    <div class="popover-body">${item.body}</div>
-  </div>`;
+// Pop-up independen di luar #app agar tidak pernah kedip saat hover
+let popEl = null;
+let popHideTimer = null;
+let activeHelpKey = null;
+
+function ensurePopover() {
+  if (popEl) return popEl;
+  popEl = document.createElement('div');
+  popEl.className = 'popover-card';
+  popEl.id = 'help-popover';
+  popEl.setAttribute('role', 'dialog');
+  popEl.innerHTML = `<div class="popover-head"><span id="pop-title"></span><button type="button" class="popover-close" id="pop-close" aria-label="Tutup">&times;</button></div><div class="popover-body" id="pop-body"></div>`;
+  document.body.appendChild(popEl);
+  popEl.addEventListener('mouseenter', () => clearTimeout(popHideTimer));
+  popEl.addEventListener('mouseleave', () => { popHideTimer = setTimeout(hidePopover, 180); });
+  popEl.querySelector('#pop-close').addEventListener('click', hidePopover);
+  return popEl;
 }
 
-function positionPopover() {
-  const pop = document.getElementById('help-popover');
-  const anchor = ui.helpAnchor;
-  if (!pop || !anchor || !document.body.contains(anchor)) return;
+function showPopover(key, anchor) {
+  clearTimeout(popHideTimer);
+  const item = HELP_TOPICS[key];
+  if (!item || !anchor) return;
+  const el = ensurePopover();
+  if (activeHelpKey !== key) {
+    el.querySelector('#pop-title').textContent = item.title;
+    el.querySelector('#pop-body').innerHTML = item.body;
+    activeHelpKey = key;
+  }
+  el.classList.add('open');
   const r = anchor.getBoundingClientRect();
-  const pw = pop.offsetWidth, ph = pop.offsetHeight;
+  const pw = el.offsetWidth || 330;
+  const ph = el.offsetHeight || 160;
   let top = r.bottom + 8;
   let left = r.left + (r.width / 2) - (pw / 2);
   if (top + ph > window.innerHeight - 12) top = Math.max(12, r.top - ph - 8);
   left = Math.max(12, Math.min(window.innerWidth - pw - 12, left));
-  pop.style.top = `${top}px`;
-  pop.style.left = `${left}px`;
+  el.style.top = `${top}px`;
+  el.style.left = `${left}px`;
+}
+
+function hidePopover() {
+  if (popEl) popEl.classList.remove('open');
+  activeHelpKey = null;
 }
 
 function toast(msg) {
@@ -138,7 +159,6 @@ function toast(msg) {
   toast.t = setTimeout(() => { ui.toast = null; render(); }, 4500);
 }
 
-// 1-Click Cache Busting & Force Reload dari GitHub
 async function forceAppUpdate() {
   toast('Membersihkan cache & memuat versi terbaru…');
   try {
@@ -150,7 +170,7 @@ async function forceAppUpdate() {
       const keys = await caches.keys();
       await Promise.all(keys.map((k) => caches.delete(k)));
     }
-  } catch (e) { /* abaikan jika tidak ada SW */ }
+  } catch (e) {}
   const url = new URL(location.href);
   url.searchParams.set('v', String(Date.now()));
   location.replace(url.toString());
@@ -158,13 +178,13 @@ async function forceAppUpdate() {
 
 // ---------------------------------------------------------------- tata letak
 function header() {
-  const nav = [['dashboard', 'Dashboard'], ['dokumen', 'Dokumen Sumber'], ['target', 'Target KPI'], ['pengaturan', 'Pengaturan']];
+  const nav = [['dashboard', 'Dashboard'], ['pengaturan', 'Pengaturan']];
   return `<header class="top"><div class="wrap top-row">
     <div class="brand"><div class="logo" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/></svg></div>
       <div><div class="brand-name">ESG Rating Analyzer</div><div class="muted small">${esc(P.settings.company)}</div></div></div>
     <nav class="nav" aria-label="Menu utama">${nav.map(([r, l]) => `<a href="#/${r}" class="${ui.route === r ? 'on' : ''}">${l}</a>`).join('')}</nav>
     <div class="actions">
-      <button class="btn update-btn" data-act="force-update" title="Ambil pembaruan terbaru dari GitHub tanpa cache">${icon('refresh')}Update App</button>
+      <button class="btn update-btn" data-act="force-update" title="Muat ulang versi terbaru dari GitHub tanpa cache">${icon('refresh')}Update App</button>
       <button class="btn" data-act="export-project">Ekspor Proyek</button>
       <button class="btn primary" data-act="excel">${icon('download')}Unduh Excel</button>
     </div>
@@ -189,10 +209,9 @@ function render(preserveFocus = false) {
       pos: document.activeElement.selectionStart
     };
   }
-  const view = { dashboard: viewDashboard, dokumen: viewDocuments, target: viewTargets, pengaturan: viewSettings }[ui.route] || viewDashboard;
+  const view = ui.route === 'pengaturan' ? viewSettings : viewDashboard;
   const scroll = window.scrollY;
-  app.innerHTML = header() + `<main class="wrap main">${view()}</main>` + renderPopover() + (ui.toast ? `<div class="toast" role="status">${esc(ui.toast)}</div>` : '');
-  positionPopover();
+  app.innerHTML = header() + `<main class="wrap main">${view()}</main>` + (ui.toast ? `<div class="toast" role="status">${esc(ui.toast)}</div>` : '');
   window.scrollTo(0, scroll);
   if (focusInfo) {
     const sel = `[data-bind="${focusInfo.bind}"][data-key="${CSS.escape(focusInfo.key || '')}"], [data-bind="${focusInfo.bind}"][data-path="${CSS.escape(focusInfo.key || '')}"], [data-bind="${focusInfo.bind}"][data-v="${CSS.escape(focusInfo.key || '')}"]`;
@@ -212,14 +231,14 @@ function viewDashboard() {
 }
 
 function emptyState(title, text) {
-  return `<section class="card empty"><h2>${title}</h2><p class="muted">${text}</p><a class="btn primary" href="#/dokumen">${icon('upload')}Unggah Dokumen</a></section>`;
+  return `<section class="card empty"><h2>${title}</h2><p class="muted">${text}</p><a class="btn primary" href="#/pengaturan/docs">${icon('upload')}Buka Repositori Dokumen</a></section>`;
 }
 
 function pill(kind, text) { return `<span class="pill ${kind}">${esc(text)}</span>`; }
 
 function tabSus() {
   const s = susModel(P);
-  if (!s.eds.length) return emptyState('Belum ada data Sustainalytics', 'Unggah laporan PDF Sustainalytics atau isi angka manual di menu Dokumen Sumber.');
+  if (!s.eds.length) return emptyState('Belum ada data Sustainalytics', 'Unggah laporan PDF Sustainalytics atau isi angka manual di menu Pengaturan → Repositori Dokumen.');
   const L = s.latest || s.eds[s.eds.length - 1];
   const prev = s.eds.filter((e) => e.editionYear < L.editionYear).pop();
   const shown = s.eds.slice(-3);
@@ -374,7 +393,7 @@ const fmtDate = (d) => (d ? `${+d.slice(8, 10)} ${BULAN[+d.slice(5, 7) - 1]} ${d
 
 function tabMsci() {
   const m = msciModel(P);
-  if (!m.actions.length) return emptyState('Belum ada data MSCI', 'Unggah laporan PDF MSCI atau isi skor manual di menu Dokumen Sumber.');
+  if (!m.actions.length) return emptyState('Belum ada data MSCI', 'Unggah laporan PDF MSCI atau isi skor manual di menu Pengaturan → Repositori Dokumen.');
   const L = m.latest, U = m.latestUpdate, ind = m.ind;
   const shown = m.actions.filter((a) => a.ias != null).slice(-4);
   const checks = Object.fromEntries(m.checks.map((c) => [c.date, c]));
@@ -456,7 +475,7 @@ function tabMsci() {
         <div class="kpi-hero"><span class="kpi-num">${esc(tS.target)}</span><span class="kpi-unit">≥ ${tS.min.toFixed(2)}</span></div>
         <span class="kpi-badge ${tS.ok ? 'up' : 'down'}">${tS.ok ? '✓ Sesuai Target' : 'Belum Sesuai'}</span>
         <div class="kpi-sub">Batas minimal IAS</div>
-      ` : `<div class="kpi-hero"><span class="kpi-num md">–</span></div><div class="kpi-sub">Atur di menu Target KPI</div>`}
+      ` : `<div class="kpi-hero"><span class="kpi-num md">–</span></div><div class="kpi-sub">Atur di Pengaturan → Target KPI</div>`}
     </div>
     <div class="kpi-card ${safe != null && safe < 0.3 ? 'warn' : 'msci'}">
       <div class="kpi-top"><span>Margin Peringkat</span>${helpBtn('margin-msci')}</div>
@@ -566,7 +585,7 @@ function gapMsci(list) {
     <div class="scroll"><div class="tbl" style="min-width:1060px"><div class="thead gapm"><span>Prioritas</span><span>Key Issue</span><span>Bobot</span><span>Skor</span><span>Tren</span><span>Industri</span><span>Dampak IAS</span><span>Catatan</span><span>Rekomendasi Aksi</span></div>${rows}</div></div></section>`;
 }
 
-// ---------------------------------------------------------------- dokumen
+// ---------------------------------------------------------------- dokumen & pengaturan gabungan
 function docInfo(d) {
   const provider = d.provider || ({ sustainalytics: 'sustainalytics', msci: 'msci', sr: 'sr', methodology: 'methodology' }[d.type] || 'unknown');
   let updateDate = d.updateDate || null, ratingDate = d.ratingDate || null;
@@ -595,18 +614,18 @@ function latestStrip() {
   if (!L.sus && !L.msci && !L.sr) return '';
   const item = (title, main, sub, badge) => `<div class="lr"><div><div class="k">${title}</div><div class="b">${main}</div><div class="muted small">${sub}</div></div>${badge || ''}</div>`;
   return `<section class="latest" aria-label="Ringkasan dokumen aktif">
-    ${L.sus ? item('Sustainalytics', fmtDate(L.sus.update), `Edisi ${L.sus.edition} · FY${L.sus.fy}`, pill('neutral', `FY${L.sus.fy}`)) : item('Sustainalytics', 'Belum ada', 'Unggah PDF di Dokumen')}
-    ${L.msci ? item('MSCI', L.msci.update ? fmtDate(L.msci.update) : '–', `Rating ${esc(L.msci.letter || '–')} · FY${L.msci.fy || '–'}`, pill('info', esc(L.msci.letter || '–'))) : item('MSCI', 'Belum ada', 'Unggah PDF di Dokumen')}
-    ${item('Sustainability Report', L.sr ? `SR ${L.sr}` : 'Belum ada', L.sr ? `Kinerja FY${L.sr}` : 'Unggah SR di Dokumen', L.sr ? pill('ok', 'Aktif') : '')}
+    ${L.sus ? item('Sustainalytics', fmtDate(L.sus.update), `Edisi ${L.sus.edition} · FY${L.sus.fy}`, pill('neutral', `FY${L.sus.fy}`)) : item('Sustainalytics', 'Belum ada', 'Unggah PDF di Pengaturan')}
+    ${L.msci ? item('MSCI', L.msci.update ? fmtDate(L.msci.update) : '–', `Rating ${esc(L.msci.letter || '–')} · FY${L.msci.fy || '–'}`, pill('info', esc(L.msci.letter || '–'))) : item('MSCI', 'Belum ada', 'Unggah PDF di Pengaturan')}
+    ${item('Sustainability Report', L.sr ? `SR ${L.sr}` : 'Belum ada', L.sr ? `Kinerja FY${L.sr}` : 'Unggah SR di Pengaturan', L.sr ? pill('ok', 'Aktif') : '')}
   </section>`;
 }
 
 function docStatus(d, latest) {
   if (d.provider === 'unknown') return ['warn', 'Tidak relevan'];
   if (d.provider === 'methodology') return ['neutral', 'Referensi'];
-  if (d.provider === 'sr') return years(P.sr).pop() === d.year ? ['ok', 'Terbaru'] : ['neutral', 'Pembanding'];
+  if (d.provider === 'sr') return years(P.sr).pop() === d.year ? ['ok', 'Aktif'] : ['neutral', 'Historis'];
   const top = d.provider === 'sustainalytics' ? latest.sus && latest.sus.doc : latest.msci && latest.msci.doc;
-  return top && top.name === d.name ? ['ok', 'Terbaru'] : ['neutral', 'Arsip'];
+  return top && top.name === d.name ? ['ok', 'Aktif'] : ['neutral', 'Arsip'];
 }
 
 function deleteDoc(hash) {
@@ -635,14 +654,24 @@ function deleteDoc(hash) {
   return removed;
 }
 
-function viewDocuments() {
+// Halaman Pengaturan Terpadu (Repositori Dokumen, Target KPI, Umum & Cadangan)
+function viewSettings() {
+  const subTabs = [
+    ['docs', 'Repositori Dokumen'],
+    ['targets', 'Target KPI & Kejadian'],
+    ['general', 'Profil & Cadangan']
+  ];
+  const subNav = `<div class="tabs" role="tablist" aria-label="Submenu pengaturan">${subTabs.map(([k, l]) => `<button class="tab ${ui.cfgTab === k ? 'on' : ''}" data-act="cfg-tab" data-v="${k}">${l}</button>`).join('')}</div>`;
+  const body = ui.cfgTab === 'targets' ? panelTargets() : ui.cfgTab === 'general' ? panelGeneral() : panelDocuments();
+  return `<div class="page-head"><h1>Pengaturan &amp; Konfigurasi Data</h1><span class="muted small">Kelola sumber laporan, target KPI tahunan, dan cadangan proyek</span></div>${subNav}${body}`;
+}
+
+function panelDocuments() {
   const batch = ui.batch.map((b) => `<div class="drow"><span class="fname">${esc(b.name)}</span><span>${esc(b.label || '…')}</span><span>${esc(b.yearText || '')}</span><span class="${b.state === 'error' || b.state === 'dup' ? 'bad' : b.state === 'ok' ? 'good' : 'muted'}">${esc(b.status)}</span></div>${b.notes && b.notes.length ? `<div class="dnotes">${b.notes.map(esc).join('<br>')}</div>` : ''}`).join('');
-  return `<div class="page-head"><h1>Dokumen Sumber</h1><span class="muted small">Semua file diproses lokal di browser Anda</span></div>
-    ${latestStrip()}
-    <div class="row">
+  return `<div class="row">
       <section class="grow">
-        <label class="drop" id="drop" tabindex="0">${icon('upload')}<b>Unggah Dokumen PDF</b><span class="muted small">Laporan Sustainalytics, MSCI, atau Sustainability Report</span><span class="link">Pilih File PDF</span><input type="file" id="file" accept="application/pdf" multiple hidden></label>
-        ${ui.batch.length ? `<div class="card tight"><div class="drow head"><span>File</span><span>Jenis</span><span>Tahun</span><span>Status</span></div>${batch}</div>` : ''}
+        <label class="drop" id="drop" tabindex="0">${icon('upload')}<b>Unggah Laporan PDF</b><span class="muted small">Mendukung laporan Sustainalytics, MSCI ESG Ratings, dan Sustainability Report</span><span class="link">Pilih Berkas PDF</span><input type="file" id="file" accept="application/pdf" multiple hidden></label>
+        ${ui.batch.length ? `<div class="card tight"><div class="drow head"><span>Berkas</span><span>Kategori</span><span>Periode</span><span>Status</span></div>${batch}</div>` : ''}
       </section>
       <section class="card side">${coverage()}</section>
     </div>
@@ -652,12 +681,17 @@ function viewDocuments() {
 
 function docsTable() {
   const latest = latestReports();
-  const docs = Object.entries(P.docs).map(([h, d]) => [h, docInfo(d)]).sort((a, b) => (b[1].updateDate || b[1].addedAt || '').localeCompare(a[1].updateDate || a[1].addedAt || ''));
+  const docs = Object.entries(P.docs).map(([h, d]) => [h, docInfo(d)]).sort((a, b) => (b[1].addedAt || b[1].updateDate || '').localeCompare(a[1].addedAt || a[1].updateDate || ''));
   const irrelevant = docs.filter(([, d]) => d.provider === 'unknown').length;
-  return `<section class="card"><div class="card-head"><div><h2>Daftar Dokumen</h2></div>${irrelevant ? `<button class="btn sm danger" data-act="del-irrelevant">Hapus ${irrelevant} Tidak Relevan</button>` : ''}</div>
-    ${docs.length ? `<div class="scroll"><div class="tbl" style="min-width:860px"><div class="thead docs"><span>File</span><span>Jenis</span><span>Update</span><span>Tanggal Rating</span><span>Status</span><span></span></div>${docs.map(([h, d]) => { const st = docStatus(d, latest); return `<div class="trow docs"><span class="fname">${esc(d.name)}</span><span>${esc(d.label || d.type)}</span><span class="b">${d.updateDate ? fmtDate(d.updateDate) : d.provider === 'sr' ? `FY${d.year}` : '–'}</span><span class="m">${d.ratingDate ? fmtDate(d.ratingDate) : '–'}</span><span>${pill(st[0], st[1])}</span><button class="btn sm ghost" data-act="del-doc" data-v="${h}">Hapus</button></div>`; }).join('')}</div></div>` : '<p class="muted">Belum ada dokumen.</p>'}</section>`;
+  return `<section class="card"><div class="card-head"><div><h2>Daftar Dokumen Terunggah</h2><div class="muted small">Riwayat berkas laporan dan tanggal pembaruan data</div></div>${irrelevant ? `<button class="btn sm danger" data-act="del-irrelevant">Hapus ${irrelevant} Tidak Relevan</button>` : ''}</div>
+    ${docs.length ? `<div class="scroll"><div class="tbl" style="min-width:940px"><div class="thead docs"><span>Nama Berkas</span><span>Kategori</span><span>Tgl. Unggah</span><span>Tgl. Laporan</span><span>Tgl. Rating</span><span>Status</span><span></span></div>${docs.map(([h, d]) => {
+      const st = docStatus(d, latest);
+      const uploadedAt = d.addedAt ? fmtDate(d.addedAt.slice(0, 10)) : '–';
+      return `<div class="trow docs"><span class="fname b">${esc(d.name)}</span><span class="small">${esc(d.label || d.type)}</span><span class="num small m">${uploadedAt}</span><span class="num b">${d.updateDate ? fmtDate(d.updateDate) : d.provider === 'sr' ? `FY${d.year}` : '–'}</span><span class="num m small">${d.ratingDate ? fmtDate(d.ratingDate) : '–'}</span><span>${pill(st[0], st[1])}</span><button class="btn sm ghost" data-act="del-doc" data-v="${h}">Hapus</button></div>`;
+    }).join('')}</div></div>` : '<p class="muted">Belum ada berkas yang diunggah.</p>'}</section>`;
 }
 
+// Matriks Kelengkapan Data Berbasis Warna Seragam & Konsisten
 function coverage() {
   const msciYears = byDate(P.msci).map((a) => +a.date.slice(0, 4));
   const ys = [...years(P.sr), ...years(P.sus), ...msciYears];
@@ -665,13 +699,35 @@ function coverage() {
   if (s.latest) ys.push(s.targetYear);
   const span = ys.length ? Math.min(6, Math.max(...ys) - Math.min(...ys) + 1) : 0;
   const all = ys.length ? Array.from({ length: span }, (_, i) => Math.max(...ys) - span + 1 + i) : [];
-  const cell = (kind, txt) => `<span class="cov ${kind}">${txt}</span>`;
+
+  const block = (state, tip, code = '') => `<span class="cov-block ${state}" title="${esc(tip)}">${esc(code)}</span>`;
   const row = (label, fn) => `<span class="cov-l">${label}</span>${all.map(fn).join('')}`;
-  return `<h2>Kelengkapan Data</h2><p class="muted small">Ketersediaan laporan per tahun</p>
-    ${all.length ? `<div class="covgrid" style="grid-template-columns:1.6fr repeat(${all.length},minmax(0,1fr))"><span></span>${all.map((y) => `<span class="muted small c">${y}</span>`).join('')}
-    ${row('Sustainability Report', (y) => (P.sr[y] ? cell('yes', 'Ada') : cell('no', '–')))}
-    ${row('Sustainalytics', (y) => (P.sus[y] ? (P.sus[y].summaryOnly ? `<span class="cov yes">Ada*</span>` : cell('yes', 'Ada')) : s.latest && y === s.targetYear && s.hasProjection ? `<span class="cov proj-s">Proy.</span>` : cell('no', '–')))}
-    ${row('MSCI', (y) => { const n = byDate(P.msci).filter((a) => a.date.startsWith(String(y))); return n.length ? `<span class="cov yes">${esc(n[n.length - 1].letter || '?')}</span>` : byDate(P.msciUpdates).some((u) => u.date.startsWith(String(y))) ? cell('proj-m', 'Ind.') : cell('no', '–'); })}</div>` : '<p class="muted">Belum ada data.</p>'}`;
+
+  return `<h2>Kelengkapan Data</h2>
+    <div class="cov-legend">
+      <span><i class="cov-dot ready"></i>Tersedia</span>
+      <span><i class="cov-dot est"></i>Estimasi / Proyeksi</span>
+      <span><i class="cov-dot empty"></i>Belum Tersedia</span>
+    </div>
+    ${all.length ? `<div class="covgrid" style="grid-template-columns:1.7fr repeat(${all.length},minmax(0,1fr))"><span></span>${all.map((y) => `<span class="muted small c num">${y}</span>`).join('')}
+      ${row('Sustainability Report', (y) => (P.sr[y] ? block('ready', `SR ${y} tersedia`, '✓') : block('empty', `SR ${y} belum tersedia`)))}
+      ${row('Sustainalytics', (y) => {
+        if (P.sus[y]) return block('ready', P.sus[y].summaryOnly ? `Data ringkas ${y} tersedia` : `Laporan Sustainalytics ${y} tersedia`, '✓');
+        if (s.latest && y === s.targetYear && s.hasProjection) return block('est', `Proyeksi skor ${y} aktif`, '•');
+        return block('empty', `Data ${y} belum tersedia`);
+      })}
+      ${row('MSCI', (y) => {
+        const n = byDate(P.msci).filter((a) => a.date.startsWith(String(y)));
+        if (n.length) {
+          const lastLetter = n[n.length - 1].letter || '✓';
+          return block('ready', `Rating resmi ${y}: ${lastLetter}`, lastLetter);
+        }
+        if (byDate(P.msciUpdates).some((u) => u.date.startsWith(String(y)))) {
+          return block('est', `Indikasi pembaruan ${y}`, '•');
+        }
+        return block('empty', `Data ${y} belum tersedia`);
+      })}
+    </div>` : '<p class="muted small">Unggah dokumen untuk melihat matriks ketersediaan data.</p>'}`;
 }
 
 function extractionCheck() {
@@ -690,7 +746,7 @@ function extractionCheck() {
       ${inp(`${key}.ias`, e.ias, 'IAS')}${inp(`${key}.wakis`, e.wakis, 'WAKIS')}${inp(`${key}.min`, e.min, 'Min')}${inp(`${key}.max`, e.max, 'Max')}
       <span class="muted small">${esc(e.source || '')}</span><button class="btn sm ghost" data-act="del-msci" data-store="${store}" data-v="${esc(e.date)}">Hapus</button></div>`;
   }).join('');
-  return `<section class="card"><div class="card-head"><div><h2>Koreksi &amp; Input Manual Data</h2><div class="muted small">Buka lipatan di bawah jika perlu mengedit angka</div></div><div class="form-row"><button class="btn sm" data-act="add-sus">+ Sustainalytics</button><button class="btn sm" data-act="add-msci">+ MSCI</button></div></div>
+  return `<section class="card"><div class="card-head"><div><h2>Koreksi &amp; Input Manual Data</h2><div class="muted small">Buka lipatan di bawah untuk menyesuaikan angka ekstraksi atau menambah data historis</div></div><div class="form-row"><button class="btn sm" data-act="add-sus">+ Sustainalytics</button><button class="btn sm" data-act="add-msci">+ MSCI</button></div></div>
     <details class="fold-card"><summary>Data Sustainalytics (${susYears.length} edisi)</summary><div class="fold-body">${susRows ? `<div class="scroll"><div class="tbl" style="min-width:780px"><div class="thead ex"><span>Tahun</span><span>Risk Score</span><span>Exposure</span><span>Management</span><span>Data FY</span><span>Sumber</span><span></span></div>${susRows}</div></div>` : '<p class="muted small">Belum ada data.</p>'}</div></details>
     <details class="fold-card"><summary>Data MSCI (${msciList.length} riwayat)</summary><div class="fold-body">${msciRows ? `<div class="scroll"><div class="tbl" style="min-width:860px"><div class="thead exm"><span>Tanggal</span><span>Huruf</span><span>IAS</span><span>WAKIS</span><span>Min</span><span>Max</span><span>Sumber</span><span></span></div>${msciRows}</div></div>` : '<p class="muted small">Belum ada data.</p>'}</div></details>
   </section>`;
@@ -700,8 +756,7 @@ function inp(path, value, label, step) {
   return `<label class="fld"><span class="sr-only">${esc(label || path)}</span><input type="number" step="${step || 'any'}" value="${value ?? ''}" placeholder="${esc(label || '')}" data-bind="field" data-path="${esc(path)}"></label>`;
 }
 
-// ---------------------------------------------------------------- target
-function viewTargets() {
+function panelTargets() {
   const ys = [...years(P.sus), ...byDate(P.msci).map((a) => +a.date.slice(0, 4)), ...years(P.targets.sus), ...years(P.targets.msci)];
   const now = new Date().getFullYear();
   const from = Math.max(ys.length ? Math.min(...ys) : now - 2, now - 3);
@@ -709,26 +764,23 @@ function viewTargets() {
   const rows = Array.from({ length: to - from + 1 }, (_, i) => from + i).map((y) => {
     const t = P.targets.msci[y] || '';
     const ts = P.targets.sus[y] ?? '';
-    return `<div class="trow tgt"><span class="b">${y}</span>
+    return `<div class="trow tgt"><span class="b num">${y}</span>
       <label class="fld"><select data-bind="target-msci" data-v="${y}"><option value="">–</option>${LETTERS.slice().reverse().map((l) => `<option ${t === l ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
-      <span class="muted small">${t ? `IAS ≥ ${minScoreOf(t).toFixed(2)}` : ''}</span>
+      <span class="muted small num">${t ? `IAS ≥ ${minScoreOf(t).toFixed(2)}` : ''}</span>
       <label class="fld"><input type="number" step="0.1" min="0" value="${ts}" placeholder="Skor maks." data-bind="target-sus" data-v="${y}"></label>
       <span class="muted small">${ts !== '' ? scoreCategory(+ts) : ''}</span></div>`;
   }).join('');
-  const ev = P.events.slice().sort((a, b) => a.year - b.year).map((e) => `<div class="trow evt"><span>${e.year}</span><span>${esc(e.provider)}</span><span>${esc(e.text)}</span><span>${pill(e.source === 'Manual' ? 'neutral' : 'info', e.source)}</span><button class="btn sm ghost" data-act="del-event" data-v="${esc(e.id)}">Hapus</button></div>`).join('');
-  return `<div class="page-head"><h1>Target KPI &amp; Kejadian Material</h1></div>
-    <section class="card"><h2>Target Tahunan</h2>
+  const ev = P.events.slice().sort((a, b) => a.year - b.year).map((e) => `<div class="trow evt"><span class="num">${e.year}</span><span>${esc(e.provider)}</span><span>${esc(e.text)}</span><span>${pill(e.source === 'Manual' ? 'neutral' : 'info', e.source)}</span><button class="btn sm ghost" data-act="del-event" data-v="${esc(e.id)}">Hapus</button></div>`).join('');
+  return `<section class="card"><h2>Target KPI Tahunan</h2><div class="muted small" style="margin-bottom:10px">Target ini ditampilkan sebagai garis acuan pada grafik tren dashboard</div>
       <div class="scroll"><div class="tbl" style="min-width:600px"><div class="thead tgt"><span>Tahun</span><span>Target MSCI</span><span>Batas IAS</span><span>Target Sustainalytics</span><span>Kategori</span></div>${rows}</div></div></section>
-    <section class="card"><h2>Kejadian Material / Kontroversi</h2>
-      <div class="form-row"><label class="fld"><span>Tahun</span><input type="number" id="ev-year" value="${now}"></label><label class="fld"><span>Lembaga</span><select id="ev-prov"><option>Sustainalytics</option><option>MSCI</option></select></label><label class="fld grow"><span>Kejadian</span><input id="ev-text" placeholder="Contoh: Kebijakan dekarbonisasi baru"></label><button class="btn" data-act="add-event">Tambah</button></div>
+    <section class="card"><h2>Kejadian Material &amp; Kontroversi</h2>
+      <div class="form-row"><label class="fld"><span>Tahun</span><input type="number" id="ev-year" value="${now}"></label><label class="fld"><span>Lembaga</span><select id="ev-prov"><option>Sustainalytics</option><option>MSCI</option></select></label><label class="fld grow"><span>Keterangan Kejadian</span><input id="ev-text" placeholder="Contoh: Kebijakan dekarbonisasi baru"></label><button class="btn" data-act="add-event">Tambah</button></div>
       ${ev ? `<div class="tbl"><div class="thead evt"><span>Tahun</span><span>Lembaga</span><span>Kejadian</span><span>Sumber</span><span></span></div>${ev}</div>` : '<p class="muted small">Belum ada kejadian material.</p>'}</section>`;
 }
 
-// ---------------------------------------------------------------- pengaturan
-function viewSettings() {
-  return `<div class="page-head"><h1>Pengaturan</h1></div>
-    <section class="card"><h2>Profil Perusahaan</h2><div class="form-row"><label class="fld grow"><span>Nama Perusahaan</span><input value="${esc(P.settings.company)}" data-bind="company"></label><label class="fld grow"><span>Situs Web</span><input value="${esc(P.settings.website)}" data-bind="website"></label></div></section>
-    <section class="card"><h2>Cadangan Data Proyek</h2><p class="muted small">Simpan atau pulihkan data proyek dalam format JSON</p>
+function panelGeneral() {
+  return `<section class="card"><h2>Profil Perusahaan</h2><div class="form-row"><label class="fld grow"><span>Nama Perusahaan</span><input value="${esc(P.settings.company)}" data-bind="company"></label><label class="fld grow"><span>Situs Web</span><input value="${esc(P.settings.website)}" data-bind="website"></label></div></section>
+    <section class="card"><h2>Cadangan Data Proyek</h2><p class="muted small">Simpan atau pulihkan seluruh data proyek dalam format JSON</p>
       <div class="form-row"><button class="btn primary" data-act="export-project">Ekspor Proyek (.json)</button><label class="btn">Impor Proyek<input type="file" id="import" accept="application/json" hidden></label><button class="btn danger" data-act="reset">Hapus Semua Data</button></div>
       <p class="muted small">Terakhir disimpan: ${P.updatedAt ? new Date(P.updatedAt).toLocaleString('id-ID') : '–'}</p></section>`;
 }
@@ -746,7 +798,7 @@ async function handleFiles(files) {
     try {
       const buf = await f.arrayBuffer();
       const hash = await sha256(buf);
-      if (P.docs[hash] || seen.has(hash)) { Object.assign(b, { status: 'Duplikat', state: 'dup', label: P.docs[hash] ? P.docs[hash].label : 'File sama' }); render(); continue; }
+      if (P.docs[hash] || seen.has(hash)) { Object.assign(b, { status: 'Duplikat', state: 'dup', label: P.docs[hash] ? P.docs[hash].label : 'Berkas sama' }); render(); continue; }
       seen.add(hash);
       b.status = 'Membaca PDF…'; render();
       const doc = await pdfjsLib.getDocument({ data: new Uint8Array(buf), verbosity: 0 }).promise;
@@ -835,22 +887,19 @@ function setPath(obj, path, value) {
 }
 
 document.addEventListener('click', async (e) => {
-  if (!e.target.closest('#help-popover') && !e.target.closest('[data-act="help"]') && ui.helpKey) {
-    ui.helpKey = null; ui.helpAnchor = null; render();
-  }
+  if (!e.target.closest('#help-popover') && !e.target.closest('[data-act="help"]')) hidePopover();
   const t = e.target.closest('[data-act]');
   if (!t) return;
   const act = t.dataset.act, v = t.dataset.v;
   if (act === 'force-update') { await forceAppUpdate(); return; }
   else if (act === 'help') {
     e.stopPropagation();
-    if (ui.helpKey === v && ui.helpAnchor === t) { ui.helpKey = null; ui.helpAnchor = null; }
-    else { ui.helpKey = v; ui.helpAnchor = t; }
-    render();
+    if (activeHelpKey === v) hidePopover();
+    else showPopover(v, t);
     return;
   }
-  else if (act === 'close-help') { ui.helpKey = null; ui.helpAnchor = null; render(); return; }
   else if (act === 'tab') { ui.tab = v; render(); }
+  else if (act === 'cfg-tab') { ui.cfgTab = v; render(); }
   else if (act === 'gap-tab') { ui.gapTab = v; render(); }
   else if (act === 'sus-filter') { ui.susFilter = v; render(); }
   else if (act === 'msci-filter') { ui.msciFilter = v; render(); }
@@ -879,7 +928,7 @@ document.addEventListener('click', async (e) => {
   } else if (act === 'del-irrelevant') {
     const list = Object.entries(P.docs).filter(([, d]) => docInfo(d).provider === 'unknown');
     list.forEach(([h]) => deleteDoc(h));
-    persist(); toast(`${list.length} dokumen dihapus.`);
+    persist(); toast(`${list.length} berkas dihapus.`);
   } else if (act === 'add-event') {
     const text = document.getElementById('ev-text').value.trim();
     if (!text) return;
@@ -888,17 +937,21 @@ document.addEventListener('click', async (e) => {
   } else if (act === 'del-event') { P.events = P.events.filter((x) => x.id !== v); persist(); render(); }
 });
 
+// Anti-flicker hover listeners (tanpa memicu render ulang DOM)
 document.addEventListener('mouseover', (e) => {
   const btn = e.target.closest('[data-act="help"]');
-  if (btn && (ui.helpKey !== btn.dataset.v || ui.helpAnchor !== btn)) {
-    ui.helpKey = btn.dataset.v;
-    ui.helpAnchor = btn;
-    render();
+  if (btn) showPopover(btn.dataset.v, btn);
+});
+
+document.addEventListener('mouseout', (e) => {
+  const btn = e.target.closest('[data-act="help"]');
+  if (btn && !btn.contains(e.relatedTarget)) {
+    popHideTimer = setTimeout(hidePopover, 180);
   }
 });
 
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && ui.helpKey) { ui.helpKey = null; ui.helpAnchor = null; render(); }
+  if (e.key === 'Escape') hidePopover();
 });
 
 document.addEventListener('change', async (e) => {
@@ -931,8 +984,17 @@ app.addEventListener('dragleave', (e) => { const d = e.target.closest('#drop'); 
 app.addEventListener('drop', (e) => { const d = e.target.closest('#drop'); if (d) { e.preventDefault(); d.classList.remove('over'); handleFiles(e.dataTransfer.files); } });
 
 function route() {
-  const r = (location.hash.replace(/^#\/?/, '') || 'dashboard').split('/')[0];
-  ui.route = ['dashboard', 'dokumen', 'target', 'pengaturan'].includes(r) ? r : 'dashboard';
+  const parts = (location.hash.replace(/^#\/?/, '') || 'dashboard').split('/');
+  const r = parts[0];
+  if (r === 'dokumen' || r === 'target') {
+    ui.route = 'pengaturan';
+    ui.cfgTab = r === 'dokumen' ? 'docs' : 'targets';
+  } else if (r === 'pengaturan') {
+    ui.route = 'pengaturan';
+    if (parts[1] && ['docs', 'targets', 'general'].includes(parts[1])) ui.cfgTab = parts[1];
+  } else {
+    ui.route = 'dashboard';
+  }
   render();
 }
 window.addEventListener('hashchange', route);
