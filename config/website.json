@@ -1,0 +1,6 @@
+{
+  "base": "https://www.pertamina.com",
+  "paths": ["/", "/id/keberlanjutan", "/id/tata-kelola", "/en/sustainability"],
+  "keywords": ["keberlanjutan", "sustainab", "hsse", "tata-kelola", "governance", "lingkungan", "environment", "tjsl", "csr", "k3", "safety", "esg", "iklim", "climate", "siaran-pers", "news"],
+  "maxPages": 25
+}

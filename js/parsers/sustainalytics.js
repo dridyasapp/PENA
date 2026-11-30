@@ -1,0 +1,266 @@
+// Parser laporan "Sustainalytics ESG Risk Rating Report" (format Comprehensive).
+// Masukan: pages (string[][]) dengan properti pages.columns dari pdf-text.js.
+
+const NUM = '(-?\\d+(?:\\.\\d+)?)';
+const MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+
+export function isSustainalyticsReport(pages) {
+  const head = (pages[0] || []).join('\n');
+  return /Sustainalytics ESG Risk Rating Report/i.test(head) && /ESG Risk Score|ESG Risk Rating/i.test(head);
+}
+
+function toIsoDate(text) {
+  const m = /([A-Za-z]{3})[a-z]*\.? (\d{1,2}), (\d{4})/.exec(text || '');
+  if (!m) return null;
+  const mo = MONTHS[m[1].toLowerCase()];
+  return mo ? `${m[3]}-${String(mo).padStart(2, '0')}-${m[2].padStart(2, '0')}` : null;
+}
+
+export function categoryOfScore(score) {
+  if (score == null || isNaN(score)) return null;
+  if (score < 10) return 'Negligible';
+  if (score < 20) return 'Low';
+  if (score < 30) return 'Medium';
+  if (score < 40) return 'High';
+  return 'Severe';
+}
+
+const clean = (s) => s.replace(/\s+/g, ' ').trim();
+const norm = (s) => clean(s).toLowerCase().replace(/[^a-z0-9&]+/g, ' ').trim();
+
+function parseIndicatorTable(lines, start) {
+  const indicators = [];
+  const riskEvents = [];
+  let section = 'mgmt';
+  let pending = '';
+  let weightedSum = null;
+  const rowRe = new RegExp(`^(.+?)\\s{2,}(\\d{1,3})\\s{2,}${NUM}%\\s{2,}${NUM}$`);
+  const numsRe = new RegExp(`^(\\d{1,3})\\s{2,}${NUM}%\\s{2,}${NUM}$`);
+  const evRe = new RegExp(`^(.+?)\\s{2,}(None|Low|Moderate|Significant|High|Severe)\\s{2,}${NUM}%\\s{2,}${NUM}$`);
+  const evCatOnly = /^(.+?)\s{2,}(None|Low|Moderate|Significant|High|Severe)$/;
+  const evNums = new RegExp(`^${NUM}%\\s{2,}${NUM}$`);
+  for (let i = start + 1; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (!line) continue;
+    if (/^Weighted Sum/.test(line)) { weightedSum = parseFloat(line.split(/\s+/).pop()); break; }
+    if (/^Risk Event Indicators/.test(line)) { section = 'event'; pending = ''; continue; }
+    if (/©|Page \d+ of/.test(line)) continue;
+    if (section === 'mgmt') {
+      let m = rowRe.exec(line);
+      if (m && !/^\d/.test(m[1])) {
+        indicators.push({ name: clean((pending ? pending + ' ' : '') + m[1]), raw: +m[2], weight: +m[3], weighted: +m[4] });
+        pending = '';
+        continue;
+      }
+      m = numsRe.exec(line);
+      if (m) {
+        let name = pending;
+        const next = (lines[i + 1] || '').trim();
+        if (next && !rowRe.test(next) && !numsRe.test(next) && !/^(Risk Event|Weighted Sum)/.test(next)) { name += ' ' + next; i++; }
+        indicators.push({ name: clean(name), raw: +m[1], weight: +m[2], weighted: +m[3] });
+        pending = '';
+        continue;
+      }
+      pending = pending ? pending + ' ' + line : line;
+    } else {
+      let m = evRe.exec(line);
+      if (m) { riskEvents.push({ name: clean(m[1]), category: m[2], weight: +m[3], weighted: +m[4] }); continue; }
+      m = evCatOnly.exec(line);
+      if (m) {
+        const ev = { name: clean(m[1]), category: m[2], weight: 0, weighted: 0 };
+        const n1 = (lines[i + 1] || '').trim();
+        const mm = evNums.exec(n1);
+        if (mm) { ev.weight = +mm[1]; ev.weighted = +mm[2]; i++; }
+        const n2 = (lines[i + 1] || '').trim();
+        if (/^[A-Z][a-z]+$/.test(n2) && n2.length < 12) { ev.name += ' ' + n2; i++; }
+        riskEvents.push(ev);
+      }
+    }
+  }
+  return { indicators, riskEvents, weightedSum };
+}
+
+/** Bagian lampiran: alasan skor, tahun data (FY) dan metrik tiap indikator. */
+function parseIndicatorDetails(pages) {
+  const cols = pages.columns || pages.map((l) => ({ left: l, right: [] }));
+  const all = [];
+  cols.forEach((c, i) => {
+    for (const l of [...c.left, ...c.right]) all.push({ t: l.trim(), page: i + 1 });
+  });
+  const blocks = [];
+  const codeRe = /^([ESG]\.\d+(?:\.\d+)*)\s*-\s*(.+)$/;
+  let cur = null;
+  for (let i = 0; i < all.length; i++) {
+    const { t, page } = all[i];
+    if (!t || /^(Sustainalytics ESG Risk Rating Report|PT .*\(Persero\)|Appendix|Management Details|© \d{4} Sustainalytics.*|Page \d+ of \d+)$/.test(t)) continue;
+    const m = codeRe.exec(t);
+    if (m) {
+      cur = { code: m[1], name: clean(m[2]), page, desc: [], reason: [], metrics: [], fy: null, stage: 'desc' };
+      blocks.push(cur);
+      continue;
+    }
+    if (!cur) continue;
+    if (cur.stage === 'desc') {
+      if (/^Raw Score\s+Weight/.test(t)) { cur.stage = 'nums'; continue; }
+      if (cur.desc.length === 0 && !/^This indicator/.test(t) && cur.name.length < 60) { cur.name = clean(cur.name + ' ' + t); continue; }
+      cur.desc.push(t);
+    } else if (cur.stage === 'nums') {
+      const m2 = new RegExp(`^(\\d{1,3})\\s+${NUM}%\\s+${NUM}`).exec(t);
+      if (m2) { cur.raw = +m2[1]; cur.weight = +m2[2]; cur.weighted = +m2[3]; cur.stage = 'reason'; }
+    } else if (cur.stage === 'reason') {
+      if (/^(Further Quantitative Criteria Details|Citations|Criteria|Key Elements|Assessment)/.test(t) || /^FY: \d{4}/.test(t)) {
+        cur.stage = 'after';
+        const fy = /FY: (\d{4})/.exec(t);
+        if (fy) cur.fy = +fy[1];
+        continue;
+      }
+      if (/^[A-Z]{1,3}\.[A-Z0-9.]+\s*-/.test(t) || /Beta Signal|Exposure Details?|^Intensity\b/.test(t) || cur.reason.length >= 4) { cur.stage = 'after'; continue; }
+      cur.reason.push(t);
+    } else if (cur.stage === 'after') {
+      const fy = /^FY: (\d{4})/.exec(t);
+      if (fy) { cur.fy = +fy[1]; cur.afterCount = 0; continue; }
+      if (/^Metric\s+Metric Value/.test(t) && (cur.afterCount || 0) < 3) { cur.stage = 'metrics'; continue; }
+      if (/^This indicator/.test(t)) { cur.stage = 'done'; continue; }
+      cur.afterCount = (cur.afterCount || 0) + 1;
+    } else if (cur.stage === 'metrics') {
+      if (/^(Citations|Exposure Detail|Subindustry)/.test(t) || /^[A-Z]{1,3}\.[A-Z0-9.]+\s*-/.test(t) || cur.metrics.length >= 4) { cur.stage = 'done'; continue; }
+      const mm = /^(.+?)\s{2,}(.+)$/.exec(t);
+      if (mm) cur.metrics.push({ name: clean(mm[1]), value: clean(mm[2].replace(/\s{2,}.*$/, '')) });
+      else if (cur.metrics.length && /^([\d,.]+ )?[a-z][\w ,.]*$/.test(t) && t.length < 30) cur.metrics[cur.metrics.length - 1].value += ' ' + t;
+      else cur.stage = 'done';
+    }
+  }
+  return blocks.map((b) => ({
+    code: b.code, name: b.name, page: b.page, raw: b.raw, weight: b.weight,
+    description: clean(b.desc.join(' ')), reason: clean(b.reason.join(' ')), fy: b.fy, metrics: b.metrics
+  })).filter((b) => b.raw != null);
+}
+
+function matchDetail(details, ind) {
+  const n = norm(ind.name);
+  const cands = details.filter((d) => norm(d.name) === n || norm(d.name).startsWith(n) || n.startsWith(norm(d.name)));
+  if (!cands.length) return null;
+  const exact = cands.filter((d) => d.raw === ind.raw && Math.abs(d.weight - ind.weight) < 0.01 && !d.used);
+  const pick = exact[0] || cands.find((d) => d.raw === ind.raw && !d.used) || cands[0];
+  pick.used = true;
+  return pick;
+}
+
+export function parseSustainalytics(pages) {
+  const warnings = [];
+  const text = pages.map((l) => l.join('\n')).join('\n');
+  const p1 = (pages[0] || []).join('\n');
+  const r = { type: 'sustainalytics', warnings };
+
+  r.company = clean((pages[0] || [])[1] || '');
+  const sub = /^(.+?)\s{2,}(\S.+?)\s{2,}(COMPREHENSIVE|CORE)/m.exec(p1);
+  if (sub) { r.subindustry = clean(sub[1]); r.country = clean(sub[2]); r.reportType = sub[3]; }
+
+  const sc = /ESG Risk Score[\s\S]{0,80}?\n\s*(\d{1,2}\.\d)\b(?:\s+([+-]\d+\.\d))?/.exec(p1);
+  if (sc) { r.score = +sc[1]; if (sc[2]) r.scoreMomentum = +sc[2]; } else warnings.push('ESG risk score tidak terbaca di halaman 1.');
+  const cat = /(Negligible|Low|Medium|High|Severe) Risk/.exec(p1);
+  r.category = cat ? cat[1] : categoryOfScore(r.score);
+  r.fullUpdate = toIsoDate((/Full Update Date ([A-Za-z]{3,9}\.? \d{1,2}, \d{4})/.exec(p1) || [])[1]);
+  r.lastUpdate = toIsoDate((/Last Update ([A-Za-z]{3,9}\.? \d{1,2}, \d{4})/.exec(p1) || [])[1]);
+
+  const rank = (label) => {
+    const m = new RegExp(label + '\\s+(\\d+)\\/(\\d+)\\s+(\\d+)(?:st|nd|rd|th)').exec(p1);
+    return m ? { rank: +m[1], total: +m[2], percentile: +m[3] } : null;
+  };
+  r.rank = { universe: rank('Global Universe') };
+  const ind = /INDUSTRY[\s\S]{0,200}?\n(.+?)\s{2,}(\d+)\/(\d+)\s+(\d+)(?:st|nd|rd|th)/.exec(p1);
+  const rankLines = [...p1.matchAll(/(\d+)\/(\d+)\s+(\d+)(?:st|nd|rd|th)/g)].map((m) => ({ rank: +m[1], total: +m[2], percentile: +m[3] }));
+  if (rankLines.length >= 3) { r.rank.industry = rankLines[1]; r.rank.subindustry = rankLines[2]; }
+  else if (ind) r.rank.industry = { rank: +ind[2], total: +ind[3], percentile: +ind[4] };
+
+  // Exposure dan management keseluruhan (halaman 2)
+  const p2 = (pages[1] || []).join('\n');
+  const ex = /and\s+(\d{1,3}\.\d)\s+([+-]\d+\.\d)/.exec(p2) || /\n\s*(\d{1,3}\.\d)\s+([+-]\d+\.\d)/.exec(p2);
+  if (ex) r.exposure = { score: +ex[1], momentum: +ex[2] };
+  const mg = [...p2.matchAll(/\n\s*(\d{1,3}\.\d)\s+([+-]\d+\.\d)\s*\n\s*(Strong|Average|Weak)/g)].pop();
+  if (mg) r.management = { score: +mg[1], momentum: +mg[2], category: mg[3] };
+
+  // Tabel MEI (halaman "Material ESG Issues")
+  r.meis = [];
+  const meiPage = pages.findIndex((l) => l.some((x) => /^Material ESG Issue Name/.test(x.trim())));
+  if (meiPage >= 0) {
+    const rowRe = new RegExp(`^(.+?)\\s{2,}${NUM} (Low|Medium|High)\\s{2,}${NUM} (Strong|Average|Weak)\\s{2,}${NUM}\\s+(Negligible|Low|Medium|High|Severe)\\s{2,}${NUM}%`);
+    for (const line of pages[meiPage]) {
+      const m = rowRe.exec(line.trim());
+      if (!m) continue;
+      const row = { name: clean(m[1]), exposure: +m[2], exposureCat: m[3], management: +m[4], managementCat: m[5], unmanaged: +m[6], unmanagedCat: m[7], contribution: +m[8] };
+      if (/^Overall$/i.test(row.name)) {
+        r.exposure = Object.assign({ score: row.exposure }, r.exposure || {}, { category: row.exposureCat });
+        r.management = Object.assign({ score: row.management }, r.management || {}, { category: row.managementCat });
+        if (r.score == null) r.score = row.unmanaged;
+      } else r.meis.push(row);
+    }
+  }
+  if (!r.meis.length) warnings.push('Tabel Material ESG Issues tidak terbaca.');
+
+  // Momentum: skor tahun ini dan tahun lalu
+  const momPage = pages.find((l) => l.some((x) => /Momentum Details/.test(x)));
+  if (momPage) {
+    const yrs = momPage.map((l) => new RegExp(`^(\\d{4})\\s+${NUM}(?:\\s+\\(([+-]?\\d+\\.\\d)\\))?\\s+\\d{4}\\s+${NUM}(?:\\s+\\([+-]?\\d+\\.\\d\\))?\\s+\\d{4}\\s+${NUM}`).exec(l.trim())).filter(Boolean);
+    r.history = yrs.map((m) => ({ year: +m[1], score: +m[2], exposure: +m[4], management: +m[5] }));
+  }
+  r.editionYear = (r.history && r.history.length) ? Math.max(...r.history.map((h) => h.year)) : (r.lastUpdate ? +r.lastUpdate.slice(0, 4) : null);
+
+  // Tahun data (FY) yang paling sering dipakai di laporan
+  const fyCount = {};
+  for (const m of text.matchAll(/FY:? ?(\d{4})/g)) fyCount[m[1]] = (fyCount[m[1]] || 0) + 1;
+  const fy = Object.entries(fyCount).sort((a, b) => b[1] - a[1])[0];
+  r.dataFY = fy ? +fy[0] : null;
+
+  // Halaman per MEI: dekomposisi risiko dan indikator
+  const details = parseIndicatorDetails(pages);
+  let curName = null;
+  pages.forEach((lines, pi) => {
+    for (let i = 0; i < lines.length; i++) {
+      const l = lines[i].trim();
+      const im = /^Issue\s{2,}(.+)$/.exec(l);
+      if (im && !/^Issue (Beta|Unmanaged)/.test(l)) {
+        curName = clean(im[1]);
+        const cm = /^Contribution\s*(\d+\.\d)\s*%\s+(.*)$/.exec((lines[i + 1] || '').trim());
+        const mei = r.meis.find((x) => norm(x.name) === norm(curName));
+        if (mei && cm) mei.definition = clean(cm[2] + ' ' + (lines[i + 2] || '').replace(/^.*?\s{2,}/, ''));
+        continue;
+      }
+      const mei = curName && r.meis.find((x) => norm(x.name) === norm(curName));
+      if (!mei) continue;
+      let m;
+      if ((m = /^Company Exposure\s*(\d+\.\d)/.exec(l))) mei.exposureDetail = +m[1];
+      else if ((m = /^Manageable Risk Factor\s*(\d+\.\d)\s*%/.exec(l))) mei.mrf = +m[1] / 100;
+      else if ((m = /^Managed Risk\s+(\d+\.\d)/.exec(l))) mei.managedRisk = +m[1];
+      else if ((m = /^Management Gap\s+(\d+\.\d)/.exec(l))) mei.gap = +m[1];
+      else if ((m = /^Unmanageable Risk\s+(\d+\.\d)/.exec(l))) mei.unmanageable = +m[1];
+      else if ((m = /^Issue Beta\s+(\d+\.\d+)$/.exec(l))) mei.beta = +m[1];
+      else if (/^Management Indicators\s+Raw Score/.test(l)) {
+        const t = parseIndicatorTable(lines, i);
+        mei.indicators = t.indicators;
+        mei.riskEvents = t.riskEvents;
+        mei.weightedSum = t.weightedSum;
+        mei.page = pi + 1;
+      }
+    }
+  });
+
+  for (const mei of r.meis) {
+    if (mei.mrf == null && mei.exposure > 0 && mei.management > 0) {
+      mei.mrf = Math.min(1, (1 - mei.unmanaged / mei.exposure) / (mei.management / 100));
+      mei.mrfDerived = true;
+    }
+    mei.indicators = mei.indicators || [];
+    for (const it of mei.indicators) {
+      const d = matchDetail(details, it);
+      if (d) Object.assign(it, { code: d.code, reason: d.reason, description: d.description, fy: d.fy, metrics: d.metrics, detailPage: d.page });
+    }
+    const sumW = mei.indicators.reduce((a, b) => a + b.weight, 0);
+    const sumWS = mei.indicators.reduce((a, b) => a + b.weighted, 0) + (mei.riskEvents || []).reduce((a, b) => a + b.weighted, 0);
+    if (mei.indicators.length && Math.abs(sumW - 100) > 0.6) warnings.push(`${mei.name}: total bobot indikator ${sumW.toFixed(1)}%, bukan 100%. Cek tabel indikatornya.`);
+    if (mei.weightedSum != null && Math.abs(sumWS - mei.weightedSum) > 0.6) warnings.push(`${mei.name}: jumlah skor tertimbang ${sumWS.toFixed(1)} tidak sama dengan weighted sum ${mei.weightedSum}.`);
+  }
+  const total = r.meis.reduce((a, b) => a + b.unmanaged, 0);
+  if (r.meis.length && r.score != null && Math.abs(total - r.score) > 0.35) warnings.push(`Jumlah unmanaged risk semua MEI (${total.toFixed(1)}) berbeda dari risk score (${r.score}).`);
+  return r;
+}

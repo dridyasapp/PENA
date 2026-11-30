@@ -1,0 +1,108 @@
+// Penyimpanan proyek: data hasil ekstraksi di localStorage, teks SR di IndexedDB.
+// File PDF tidak pernah disimpan atau dikirim ke mana pun.
+
+const KEY = 'esg-rating-analyzer:project:v1';
+
+export function emptyProject() {
+  return {
+    version: 1,
+    settings: { company: 'PT Pertamina (Persero)', website: 'https://www.pertamina.com' },
+    docs: {},            // hash → { name, type, label, year, addedAt, duplicateOf }
+    sus: {},             // tahun edisi → hasil parser Sustainalytics (atau ringkas)
+    msci: {},            // tahun → { year, letter, ias, wakis, ratingDate, keyIssues[], source }
+    sr: {},              // tahun → { year, pageCount, metrics, name }
+    methodology: {},     // provider → { label, version, name }
+    targets: { msci: {}, sus: {} },
+    events: [],          // { id, year, provider, text, source }
+    overrides: { sus: {}, msci: {} },
+    projections: { sus: {}, msci: {} },
+    updatedAt: null
+  };
+}
+
+export function loadProject() {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (!raw) return emptyProject();
+    return Object.assign(emptyProject(), JSON.parse(raw));
+  } catch (e) {
+    console.warn('Proyek tersimpan tidak bisa dibaca', e);
+    return emptyProject();
+  }
+}
+
+export function saveProject(p) {
+  p.updatedAt = new Date().toISOString();
+  try {
+    localStorage.setItem(KEY, JSON.stringify(p));
+    return true;
+  } catch (e) {
+    console.warn('Gagal menyimpan', e);
+    return false;
+  }
+}
+
+export function resetProject() {
+  localStorage.removeItem(KEY);
+  return idbClear().then(() => emptyProject());
+}
+
+export function exportProjectFile(p) {
+  const blob = new Blob([JSON.stringify(p, null, 1)], { type: 'application/json' });
+  const name = `proyek-esg-${(p.settings.company || 'perusahaan').replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-${new Date().toISOString().slice(0, 10)}.json`;
+  download(blob, name);
+}
+
+export async function importProjectFile(file) {
+  const data = JSON.parse(await file.text());
+  if (!data || data.version !== 1 || !data.settings) throw new Error('File ini bukan file proyek ESG Rating Analyzer.');
+  return Object.assign(emptyProject(), data);
+}
+
+export function download(blob, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+}
+
+// ---------- IndexedDB: teks halaman SR untuk pencarian kutipan ----------
+function idb() {
+  return new Promise((resolve, reject) => {
+    if (!('indexedDB' in globalThis)) { reject(new Error('IndexedDB tidak tersedia')); return; }
+    const req = indexedDB.open('esg-rating-analyzer', 1);
+    req.onupgradeneeded = () => req.result.createObjectStore('texts');
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+export async function idbPut(key, value) {
+  try {
+    const db = await idb();
+    await new Promise((res, rej) => {
+      const tx = db.transaction('texts', 'readwrite');
+      tx.objectStore('texts').put(value, key);
+      tx.oncomplete = res; tx.onerror = () => rej(tx.error);
+    });
+  } catch (e) { console.warn('Teks tidak tersimpan di IndexedDB', e); }
+}
+
+export async function idbGet(key) {
+  try {
+    const db = await idb();
+    return await new Promise((res, rej) => {
+      const r = db.transaction('texts').objectStore('texts').get(key);
+      r.onsuccess = () => res(r.result || null); r.onerror = () => rej(r.error);
+    });
+  } catch (e) { return null; }
+}
+
+async function idbClear() {
+  try {
+    const db = await idb();
+    await new Promise((res) => { const tx = db.transaction('texts', 'readwrite'); tx.objectStore('texts').clear(); tx.oncomplete = res; tx.onerror = res; });
+  } catch (e) { /* abaikan */ }
+}

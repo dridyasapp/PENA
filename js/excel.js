@@ -1,0 +1,112 @@
+// Ekspor laporan lengkap ke Excel (.xlsx) memakai ExcelJS (vendor/exceljs).
+import { susModel, msciModel, gapList, accuracy, recommendationFor, years } from './model.js';
+import { letterFromIas } from './engine/msci.js';
+import { scoreCategory } from './engine/sustainalytics.js';
+import { download } from './store.js';
+
+const NAVY = 'FF1B2A4A';
+const HEAD = { font: { bold: true, color: { argb: 'FFFFFFFF' } }, fill: { type: 'pattern', pattern: 'solid', fgColor: { argb: NAVY } }, alignment: { vertical: 'middle', wrapText: true } };
+
+function sheet(wb, name, columns) {
+  const ws = wb.addWorksheet(name, { views: [{ state: 'frozen', ySplit: 1 }] });
+  ws.columns = columns.map(([header, key, width]) => ({ header, key, width }));
+  ws.getRow(1).eachCell((c) => Object.assign(c, HEAD));
+  ws.getRow(1).height = 30;
+  return ws;
+}
+
+const wrap = (ws) => ws.eachRow((row, i) => { if (i > 1) row.alignment = { vertical: 'top', wrapText: true }; });
+
+export async function exportExcel(p) {
+  if (!globalThis.ExcelJS) throw new Error('Library ExcelJS belum termuat.');
+  const wb = new globalThis.ExcelJS.Workbook();
+  wb.creator = 'ESG Rating Analyzer';
+  wb.created = new Date();
+  const s = susModel(p);
+  const m = msciModel(p);
+
+  // 1. Ringkasan
+  const ws1 = sheet(wb, 'Ringkasan', [['Bagian', 'a', 34], ['Nilai', 'b', 26], ['Keterangan', 'c', 70]]);
+  ws1.addRow({ a: 'Perusahaan', b: p.settings.company });
+  ws1.addRow({ a: 'Dibuat', b: new Date().toLocaleString('id-ID') });
+  if (s.latest) {
+    ws1.addRow({ a: `Sustainalytics risk score ${s.latest.editionYear}`, b: s.latest.score, c: `${s.latest.category} · data FY${s.latest.dataFY} · update ${s.latest.lastUpdate || '-'}` });
+    if (s.hasProjection) ws1.addRow({ a: `Proyeksi Sustainalytics ${s.targetYear}`, b: +s.proj.mid.toFixed(2), c: `Rentang ${s.proj.opt.toFixed(2)}–${s.proj.pes.toFixed(2)} · ${scoreCategory(s.proj.mid)} · dasar SR ${s.sr ? s.sr.year : '-'} · estimasi, bukan nilai resmi` });
+  }
+  if (m.latest) {
+    ws1.addRow({ a: `MSCI rating ${m.latest.year}`, b: m.latest.letter || '-', c: `IAS ${m.latest.ias ?? '-'} · WAKIS ${m.latest.wakis ?? '-'}` });
+    if (m.proj && m.proj.ias != null && m.proj.changed) ws1.addRow({ a: `Proyeksi MSCI ${m.targetYear}`, b: m.proj.letter, c: `IAS ${m.proj.ias.toFixed(2)} dari simulasi key issue · estimasi` });
+  }
+  ws1.addRow({});
+  ws1.addRow({ a: 'Catatan', c: 'Proyeksi adalah estimasi internal berdasarkan metodologi publik (Sustainalytics v3.1, MSCI Maret 2026) dan data SR terbaru. Exposure, benchmark subindustri, dan risk event dianggap tetap.' });
+  ws1.getColumn('a').font = { bold: true };
+  wrap(ws1);
+
+  // 2. Sustainalytics per edisi
+  const ws2 = sheet(wb, 'Sustainalytics', [['Tahun rating', 'y', 13], ['Risk score', 's', 12], ['Kategori', 'c', 13], ['Exposure', 'e', 11], ['Management', 'm', 13], ['Tahun data', 'fy', 11], ['Full update', 'fu', 13], ['Last update', 'lu', 13], ['Sumber', 'src', 30]]);
+  for (const e of s.eds) ws2.addRow({ y: e.editionYear, s: e.score, c: e.category || scoreCategory(e.score), e: e.exposure && e.exposure.score, m: e.management && e.management.score, fy: e.dataFY ? `FY${e.dataFY}` : '', fu: e.fullUpdate, lu: e.lastUpdate, src: e.source || 'Laporan PDF' });
+  if (s.latest) {
+    ws2.addRow({});
+    const h = ws2.addRow(['MEI ' + s.latest.editionYear, 'Exposure', 'MRF', 'Management', 'Unmanaged (laporan)', 'Unmanaged (rumus)', 'Kontribusi %', 'Proyeksi optimis', 'Proyeksi pesimis']);
+    h.eachCell((c) => Object.assign(c, HEAD));
+    const first = h.number + 1;
+    for (const mei of s.proj.meis) {
+      const r = ws2.addRow([mei.name, mei.exposure, +(mei.mrf ?? 1).toFixed(4), mei.management, mei.unmanaged, null, mei.contribution, +mei.projOpt.toFixed(2), +mei.projPes.toFixed(2)]);
+      r.getCell(6).value = { formula: `B${r.number}*(1-C${r.number}*D${r.number}/100)`, result: +(mei.exposure * (1 - (mei.mrf ?? 1) * mei.management / 100)).toFixed(2) };
+      r.getCell(3).numFmt = '0.0%';
+      r.getCell(6).numFmt = '0.00';
+    }
+    const last = ws2.lastRow.number;
+    const t = ws2.addRow(['Total', null, null, null, { formula: `SUM(E${first}:E${last})` }, { formula: `SUM(F${first}:F${last})` }, null, { formula: `SUM(H${first}:H${last})` }, { formula: `SUM(I${first}:I${last})` }]);
+    t.font = { bold: true };
+    ws2.addRow(['Unmanaged (rumus) = Exposure × (1 − MRF × Management). Proyeksi dihitung dari selisih terhadap angka laporan.']);
+  }
+
+  // 3. Indikator Sustainalytics
+  const ws3 = sheet(wb, 'Indikator Sustainalytics', [['MEI', 'mei', 28], ['Indikator', 'n', 34], ['Skor', 'raw', 8], ['Bobot %', 'w', 9], ['Tertimbang', 'ws', 11], ['Tahun data', 'fy', 10], ['Alasan di laporan', 'why', 55], ['Metrik di laporan', 'met', 30], ['Sinyal SR', 'sig', 60], ['Kekuatan sinyal', 'st', 12], ['Proyeksi skor', 'ps', 12], ['Dampak ke risk score', 'imp', 16], ['Potensi bila skor 100', 'pot', 16], ['Rekomendasi', 'rec', 60]]);
+  if (s.latest) {
+    for (const mei of s.proj.meis) for (const ind of mei.indicators) {
+      ws3.addRow({ mei: mei.name, n: ind.name, raw: ind.raw, w: ind.weight, ws: ind.weighted, fy: ind.fy ? `FY${ind.fy}` : '', why: ind.reason || '', met: (ind.metrics || []).map((x) => `${x.name}: ${x.value}`).join('; '), sig: ind.signal ? ind.signal.text : '', st: ind.signal ? ind.signal.strength : '', ps: ind.projLo === ind.projHi ? ind.projLo : `${ind.projLo}–${ind.projHi}`, imp: ind.impactOpt === ind.impactPes ? +ind.impactOpt.toFixed(2) : `${ind.impactOpt.toFixed(2)} s.d. ${ind.impactPes.toFixed(2)}`, pot: +ind.potential.toFixed(2), rec: ind.raw < 100 ? recommendationFor(ind) : '' });
+    }
+  }
+  wrap(ws3);
+  ws3.autoFilter = 'A1:N1';
+
+  // 4. MSCI
+  const ws4 = sheet(wb, 'MSCI', [['Tahun', 'y', 9], ['Huruf di laporan', 'l', 14], ['IAS', 'ias', 9], ['Huruf menurut IAS', 'exp', 16], ['WAKIS', 'w', 9], ['WAKIS dihitung ulang', 'wc', 18], ['Status', 'st', 14], ['Keterangan', 'note', 80]]);
+  m.checks.forEach((c, i) => ws4.addRow({ y: c.year, l: c.letter, ias: c.ias, exp: c.expected, w: m.eds[i].wakis, wc: c.wakisCalc != null ? +c.wakisCalc.toFixed(2) : '', st: { sesuai: 'Sesuai', buffer: 'Efek buffer', 'tidak-sesuai': 'Belum update', kurang: 'Data kurang' }[c.status] || c.status, note: [c.note, c.wakisNote].filter(Boolean).join(' ') }));
+  ws4.addRow({});
+  const kh = ws4.addRow(['Tahun', 'Key issue', 'Bobot %', 'Skor', 'Proyeksi (simulasi)']);
+  kh.eachCell((c) => Object.assign(c, HEAD));
+  for (const e of m.eds) for (const k of e.keyIssues || []) ws4.addRow([e.year, k.name, k.weight, k.score, e === m.latest ? (p.overrides.msci[k.name] ?? '') : '']);
+  ws4.addRow({});
+  ws4.addRow(['Dasar: MSCI ESG Ratings Methodology Maret 2026, Exhibit 2 (IAS ke huruf) dan bagian 3.6.3 (buffer ±0.1).']);
+  wrap(ws4);
+
+  // 5. Gap dan rekomendasi
+  const ws5 = sheet(wb, 'Gap dan rekomendasi', [['Prioritas', 'p', 11], ['Sumber', 'src', 14], ['Indikator', 'n', 34], ['MEI terkait', 'm', 40], ['Skor saat ini', 'raw', 12], ['Alasan di laporan', 'why', 50], ['Sinyal SR', 'sig', 55], ['Potensi bila 100', 'pot', 14], ['Rekomendasi', 'rec', 60]]);
+  for (const g of gapList(p)) ws5.addRow({ p: g.priority, src: g.provider, n: g.name, m: g.meis.join(', '), raw: g.raw.join(', '), why: g.reason || '', sig: g.signal ? g.signal.text : '', pot: g.potential != null ? +g.potential.toFixed(2) : '', rec: g.rec });
+  wrap(ws5);
+  ws5.autoFilter = 'A1:I1';
+
+  // 6. Proyeksi dan akurasi
+  const ws6 = sheet(wb, 'Akurasi proyeksi', [['Lembaga', 'pv', 16], ['Tahun', 'y', 9], ['Proyeksi', 'pr', 22], ['Aktual', 'ac', 16], ['Selisih', 'd', 10], ['Dalam rentang', 'in', 14]]);
+  for (const a of accuracy(p)) ws6.addRow({ pv: a.provider, y: a.year, pr: a.projected, ac: a.actual, d: a.diff, in: a.inRange ? 'Ya' : 'Tidak' });
+  for (const y of years(p.projections.sus)) if (!p.sus[y]) ws6.addRow({ pv: 'Sustainalytics', y, pr: `${p.projections.sus[y].mid} (${p.projections.sus[y].lo}–${p.projections.sus[y].hi})`, ac: 'Belum keluar' });
+
+  // 7. Target dan peristiwa
+  const ws7 = sheet(wb, 'Target dan peristiwa', [['Jenis', 'k', 14], ['Lembaga', 'pv', 16], ['Tahun', 'y', 9], ['Nilai', 'v', 14], ['Keterangan', 'note', 60]]);
+  for (const y of years(p.targets.msci)) ws7.addRow({ k: 'Target', pv: 'MSCI', y, v: p.targets.msci[y], note: 'Huruf minimal' });
+  for (const y of years(p.targets.sus)) ws7.addRow({ k: 'Target', pv: 'Sustainalytics', y, v: +p.targets.sus[y], note: `Skor maksimal · ${scoreCategory(+p.targets.sus[y])}` });
+  for (const e of p.events) ws7.addRow({ k: 'Peristiwa', pv: e.provider, y: e.year, note: `${e.text} (${e.source})` });
+
+  // 8. Dokumen
+  const ws8 = sheet(wb, 'Dokumen', [['File', 'n', 60], ['Jenis', 't', 30], ['Tahun', 'y', 10], ['Ditambahkan', 'd', 22], ['SHA-256', 'h', 70]]);
+  for (const [h, d] of Object.entries(p.docs)) ws8.addRow({ n: d.name, t: d.label || d.type, y: d.year || '', d: d.addedAt ? new Date(d.addedAt).toLocaleString('id-ID') : '', h });
+
+  const buf = await wb.xlsx.writeBuffer();
+  const name = `Laporan-ESG-${(p.settings.company || '').replace(/[^a-z0-9]+/gi, '-')}-${new Date().toISOString().slice(0, 10)}.xlsx`;
+  download(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), name);
+}
+
+export { letterFromIas };
