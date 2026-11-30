@@ -106,18 +106,25 @@ export function gapList(p) {
     for (const k of src.keyIssues || []) {
       if (k.info) continue;
       const atAction = (m.latest.keyIssues || []).find((x) => x.name === k.name);
-      const d = atAction ? k.score - atAction.score : 0;
-      const below = k.industryAvg != null && k.score < k.industryAvg;
-      if (d >= 0 && !below) continue;
+      const delta = atAction ? k.score - atAction.score : null;
+      const gapAvg = k.industryAvg != null ? k.score - k.industryAvg : null;
       const per = iasPerPoint(k.weight, min, max);
-      rows.push({ provider: 'MSCI', name: k.name, meis: [], raw: [k.score], potential: null, potentialText: per != null ? `+${per.toFixed(2)} IAS per +1 poin` : 'Tanpa bobot langsung',
-        priority: d <= -0.3 ? 'Tinggi' : below ? 'Sedang' : 'Rendah',
-        reason: [d < 0 ? `Turun ${Math.abs(d).toFixed(1)} sejak rating action ${m.latest.date}.` : '', below ? `Di bawah rata-rata industri (${k.industryAvg}).` : '', ...(k.notes || [])].filter(Boolean).join(' '),
+      const topic = KI_TOPIC.find(([re]) => re.test(k.name));
+      const sentences = (m.latest.summary || []).flatMap((t) => t.split(/(?<=\.)\s+(?=[A-Z])/));
+      const neg = (t) => (/however|lack|lag|no evidence|limited|concern|exposed/i.test(t) ? 0 : 1);
+      const justification = topic ? sentences.filter((t) => topic[1].test(t)).sort((a, b) => neg(a) - neg(b)).slice(0, 2) : [];
+      let priority = 'Rendah';
+      if ((delta != null && delta <= -0.3) || (gapAvg != null && gapAvg <= -1 && (k.weight == null || k.weight >= 10 || /Governance/.test(k.name)))) priority = 'Tinggi';
+      else if (gapAvg != null && gapAvg < 0) priority = 'Sedang';
+      rows.push({ provider: 'MSCI', name: k.name, meis: [], raw: [k.score], weight: k.weight, score: k.score, atAction: atAction ? atAction.score : null, delta, industryAvg: k.industryAvg ?? null, gapAvg, perPoint: per,
+        gainToAvg: per != null && gapAvg != null && gapAvg < 0 ? -gapAvg * per : null, potential: null,
+        priority, notes: k.notes || [], justification, actionDate: m.latest.date, updateDate: m.latestUpdate ? m.latestUpdate.date : null,
+        reason: [delta != null && delta < 0 ? `Turun ${Math.abs(delta).toFixed(1)} sejak rating action ${m.latest.date}.` : '', gapAvg != null && gapAvg < 0 ? `Di bawah rata-rata industri (${k.industryAvg}).` : '', ...(k.notes || [])].filter(Boolean).join(' '),
         rec: msciRec(k.name), signal: null });
     }
   }
   const order = { Tinggi: 0, 'Quick win': 1, Sedang: 2, Rendah: 3 };
-  return rows.sort((x, y) => order[x.priority] - order[y.priority] || (x.potential ?? 0) - (y.potential ?? 0));
+  return rows.sort((x, y) => order[x.priority] - order[y.priority] || (x.potential ?? 0) - (y.potential ?? 0) || (y.gainToAvg ?? 0) - (x.gainToAvg ?? 0));
 }
 
 export function targetStatusSus(p, year, value) {
@@ -125,6 +132,8 @@ export function targetStatusSus(p, year, value) {
   if (t == null || value == null) return null;
   return { target: +t, ok: value <= +t, gap: value - t };
 }
+
+const KI_TOPIC = [[/Health/i, /safety|fatalit/i], [/Carbon/i, /GHG|carbon|decarboni/i], [/Biodiversity/i, /biodiversity|oil spill/i], [/Community/i, /communit/i], [/Toxic/i, /toxic|waste|spill/i], [/Governance/i, /governance|board|state-owned|government/i], [/Behavio/i, /ethic|corrupt/i]];
 
 export function msciRec(name) {
   return MSCI_REC[name] || `Tinjau catatan MSCI untuk ${name} dan pastikan data pendukung terbaru ada di SR dan website berikutnya.`;

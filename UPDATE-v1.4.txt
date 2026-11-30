@@ -1,0 +1,23 @@
+ESG Rating Analyzer — update v1.4 (30 Nov 2026)
+
+Cara memasang:
+Salin isi folder ini ke folder esg-rating-analyzer yang sudah ada dan timpa file lama.
+Di GitHub: unggah keempat file ke path yang sama, lalu commit.
+
+File yang berubah:
+- js/app.js
+- js/model.js
+- js/excel.js
+- css/app.css
+
+Perubahan:
+- Tab "Analisis Gap & Rekomendasi" dipisah menjadi dua tampilan: Sustainalytics dan MSCI.
+- Analisis Gap Sustainalytics: indikator manajemen per MEI, justifikasi Sustainalytics,
+  indikasi dari SR terbaru, potensi perubahan risk score, dan rekomendasi.
+- Analisis Gap MSCI: seluruh key issue dengan bobot, skor terkini, perubahan sejak rating
+  action, perbandingan dengan rata-rata industri, dampak ke IAS (per +1 poin dan bila setara
+  rata-rata industri), justifikasi dari ringkasan rating action MSCI, dan rekomendasi.
+- Akurasi proyeksi ditampilkan terpisah per lembaga.
+- Excel: sheet "Gap & Rekomendasi" dipecah menjadi "Gap Sustainalytics" dan "Gap MSCI".
+
+Data yang tersimpan di browser tetap aman; tidak perlu mengunggah ulang dokumen.
