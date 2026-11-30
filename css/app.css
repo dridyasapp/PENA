@@ -46,36 +46,32 @@ button, input, select { font: inherit; color: inherit; }
   border: 1px solid currentColor; background: transparent;
   font-size: 11px; font-weight: 700; line-height: 1;
   color: var(--text-2); cursor: pointer; padding: 0; margin-left: 4px;
-  vertical-align: middle; opacity: 0.8; transition: all .15s;
+  vertical-align: middle; opacity: 0.85; transition: all .15s;
 }
 .info-btn:hover { opacity: 1; background: var(--navy); color: #fff; border-color: var(--navy); }
 .info-pill {
   display: inline-flex; align-items: center; gap: 4px;
-  background: rgba(255,255,255,0.65); border: 1px solid rgba(0,0,0,0.12);
-  border-radius: 999px; padding: 2px 8px; font-size: 11.5px; font-weight: 600;
+  background: rgba(255,255,255,0.75); border: 1px solid rgba(0,0,0,0.14);
+  border-radius: 999px; padding: 2px 9px; font-size: 11.5px; font-weight: 600;
   color: inherit; cursor: pointer; margin-left: 6px; transition: all .15s;
 }
 .info-pill:hover { background: var(--navy); color: #fff; border-color: var(--navy); }
 
-/* Dialog Pop-Up */
-dialog.help-modal {
-  border: 1px solid var(--line); border-radius: 12px; padding: 0;
-  max-width: 460px; width: calc(100vw - 32px);
-  background: var(--surface); color: var(--text);
-  box-shadow: 0 20px 40px rgba(15, 23, 42, 0.18);
+/* Inline Floating Popover (Muncul tepat di tombol ? saat diklik/hover) */
+.popover-card {
+  position: fixed; z-index: 999; width: 330px; max-width: calc(100vw - 24px);
+  background: var(--surface); border: 1px solid var(--line-strong); border-radius: 10px;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.16); padding: 14px 16px;
+  font-size: 13px; line-height: 1.55; color: #2A2F38;
+  animation: popIn .12s ease-out;
 }
-dialog.help-modal::backdrop { background: rgba(15, 23, 42, 0.45); backdrop-filter: blur(2px); }
-.modal-head { display: flex; justify-content: space-between; align-items: center; padding: 16px 20px; border-bottom: 1px solid var(--line-soft); }
-.modal-head h3 { margin: 0; font-size: 16px; color: var(--navy); }
-.modal-close { background: none; border: none; font-size: 20px; line-height: 1; cursor: pointer; color: var(--text-2); padding: 4px 8px; border-radius: 6px; }
-.modal-close:hover { background: var(--bg); color: var(--text); }
-.modal-body { padding: 18px 20px; font-size: 13.5px; line-height: 1.6; color: #2A2F38; }
-.modal-body p { margin: 0 0 10px; }
-.modal-body p:last-child { margin-bottom: 0; }
-.modal-foot { padding: 12px 20px; border-top: 1px solid var(--line-soft); display: flex; justify-content: flex-end; background: #FAF9F7; border-radius: 0 0 12px 12px; }
-.sym-list { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
-.sym-item { display: flex; align-items: flex-start; gap: 10px; padding: 8px 10px; background: var(--bg); border-radius: 8px; }
-.sym-badge { font-weight: 700; min-width: 24px; text-align: center; color: var(--navy); }
+@keyframes popIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+.popover-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; font-weight: 700; color: var(--navy); font-size: 13.5px; }
+.popover-close { background: none; border: none; font-size: 18px; line-height: 1; cursor: pointer; color: var(--text-2); padding: 0 4px; }
+.popover-body p { margin: 0 0 8px; } .popover-body p:last-child { margin-bottom: 0; }
+.sym-list { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.sym-item { display: flex; align-items: flex-start; gap: 8px; padding: 6px 8px; background: var(--bg); border-radius: 6px; font-size: 12px; }
+.sym-badge { font-weight: 700; min-width: 44px; text-align: center; color: var(--navy); }
 
 /* Executive Status Bar (Compact 1-Line) */
 .status-bar {
@@ -142,11 +138,29 @@ dialog.help-modal::backdrop { background: rgba(15, 23, 42, 0.45); backdrop-filte
 .warn-note { background: var(--warn-bg); color: #7A4706; margin-top: 0; }
 
 .bar-wrap { display: flex; align-items: center; gap: 8px; }
-.bar-track { flex: 1; height: 6px; background: #EAE8E1; border-radius: 999px; overflow: hidden; min-width: 56px; }
-.bar-fill { height: 100%; border-radius: 999px; background: var(--navy); }
+.score-cell { display: flex; flex-direction: column; gap: 4px; min-width: 96px; }
+.score-top { display: flex; justify-content: space-between; align-items: center; font-size: 12px; }
+.score-tag { font-size: 10.5px; font-weight: 700; padding: 1px 6px; border-radius: 4px; }
+.score-tag.high { background: #D1FAE5; color: #065F46; }
+.score-tag.mid  { background: #E0E7FF; color: #1E40AF; }
+.score-tag.low  { background: #FEE2E2; color: #991B1B; }
+.bar-track { width: 100%; height: 7px; background: #E5E7EB; border-radius: 999px; overflow: hidden; min-width: 56px; }
+.bar-fill { height: 100%; border-radius: 999px; background: var(--navy); transition: width .25s ease; }
 .bar-fill.sus { background: var(--sus); }
-.bar-fill.good { background: var(--good); }
-.bar-fill.warn { background: #D97706; }
+.bar-fill.high { background: #059669; }
+.bar-fill.mid  { background: #3B82F6; }
+.bar-fill.low  { background: #DC2626; }
+
+/* Dropdown Accordion untuk Koreksi Data */
+details.fold-card { border: 1px solid var(--line); border-radius: 10px; background: var(--surface); margin-top: 10px; overflow: hidden; }
+details.fold-card > summary {
+  list-style: none; padding: 12px 16px; font-weight: 600; font-size: 13.5px; color: var(--navy);
+  cursor: pointer; display: flex; justify-content: space-between; align-items: center; background: #FAF9F7;
+}
+details.fold-card > summary::-webkit-details-marker { display: none; }
+details.fold-card > summary::after { content: '▼'; font-size: 11px; color: var(--text-2); transition: transform .15s; }
+details.fold-card[open] > summary::after { transform: rotate(180deg); }
+details.fold-card .fold-body { padding: 8px 12px 14px; border-top: 1px solid var(--line-soft); }
 
 /* Tables */
 .scroll { overflow-x: auto; }
@@ -182,7 +196,7 @@ button.trow:hover, button.trow[aria-expanded="true"] { background: #FAF9F7; }
 .detail p { margin: 0; }
 .tactical-strip { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; }
 .itbl { min-width: 1020px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
-.ihead, .irow { display: grid; grid-template-columns: 1.5fr .75fr .45fr 1.8fr 1.7fr .6fr .8fr .6fr; gap: 10px; padding: 10px 12px; align-items: center; font-size: 13px; }
+.ihead, .irow { display: grid; grid-template-columns: 1.5fr .9fr .45fr 1.8fr 1.7fr .6fr .8fr .6fr; gap: 10px; padding: 10px 12px; align-items: center; font-size: 13px; }
 .ihead { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; color: var(--text-2); border-bottom: 1px solid var(--line); background: #FCFBF9; }
 .irow { border-bottom: 1px solid var(--line-soft); }
 .sim input { width: 72px; height: 32px; border: 1px solid var(--line-strong); border-radius: 6px; padding: 0 8px; background: var(--surface); font-weight: 600; }
