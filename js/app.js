@@ -1,4 +1,4 @@
-// ESG Rating Analyzer — aplikasi utama (UI taktis, ringkas & pop-up istilah awam).
+// ESG Rating Analyzer — aplikasi utama (UI taktis, inline hover/click popover & dropdown koreksi).
 import * as pdfjsLib from '../vendor/pdfjs/pdf.min.mjs';
 import { extractPages, sha256 } from './pdf-text.js';
 import { analyzeDocument } from './parsers/detect.js';
@@ -14,7 +14,7 @@ import { SUS_MEI, MSCI_KI, termsFor } from './data/dictionary.js';
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdfjs/pdf.worker.min.mjs', import.meta.url).href;
 
 let P = loadProject();
-const ui = { route: 'dashboard', tab: 'sus', openSus: null, openMsci: null, batch: [], busy: false, srTexts: {}, web: null, toast: null, helpKey: null };
+const ui = { route: 'dashboard', tab: 'sus', openSus: null, openMsci: null, batch: [], busy: false, srTexts: {}, web: null, toast: null, helpKey: null, helpAnchor: null };
 const app = document.getElementById('app');
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -48,6 +48,15 @@ const HELP_TOPICS = {
              <div class="sym-item"><span class="sym-badge">Unm</span><div><b>Unmanaged Risk:</b> Sisa risiko yang belum tertangani. Total dari seluruh isu inilah yang menjadi <b>ESG Risk Score</b>.</div></div>
            </div>`
   },
+  'skor-indikator': {
+    title: 'Skala Skor Pengelolaan (0–100)',
+    body: `<p>Mengukur seberapa kuat kebijakan dan implementasi perusahaan pada indikator ini:</p>
+           <div class="sym-list">
+             <div class="sym-item"><span class="sym-badge" style="color:#059669">75–100</span><div><b>Optimal (Hijau):</b> Praktik sudah memenuhi standar terbaik industri.</div></div>
+             <div class="sym-item"><span class="sym-badge" style="color:#2563EB">40–74</span><div><b>Cukup (Biru):</b> Program berjalan, namun cakupan atau auditnya belum penuh.</div></div>
+             <div class="sym-item"><span class="sym-badge" style="color:#DC2626">0–39</span><div><b>Rendah (Merah):</b> Kesenjangan besar; prioritas utama untuk perbaikan skor.</div></div>
+           </div>`
+  },
   'msci-reconcile': {
     title: 'Kenapa Rating & IAS Terkadang Belum Sinkron?',
     body: `<p>MSCI membedakan antara <b>Update Laporan Rutin</b> dan <b>Rating Action</b> (keputusan resmi ubah huruf).</p>
@@ -62,22 +71,35 @@ const HELP_TOPICS = {
 };
 
 function helpBtn(key, label = '?') {
-  return `<button type="button" class="info-btn" data-act="help" data-v="${esc(key)}" title="Klik untuk penjelasan singkat" aria-label="Penjelasan">${esc(label)}</button>`;
+  return `<button type="button" class="info-btn" data-act="help" data-v="${esc(key)}" title="Arahkan kursor atau klik untuk penjelasan" aria-label="Penjelasan">${esc(label)}</button>`;
 }
 
 function helpPill(key, text) {
   return `<button type="button" class="info-pill" data-act="help" data-v="${esc(key)}">ⓘ ${esc(text)}</button>`;
 }
 
-function renderModal() {
+function renderPopover() {
   if (!ui.helpKey) return '';
-  const item = HELP_TOPICS[ui.helpKey] || (typeof ui.helpKey === 'object' ? ui.helpKey : null);
+  const item = HELP_TOPICS[ui.helpKey];
   if (!item) return '';
-  return `<dialog class="help-modal" id="help-dialog" open>
-    <div class="modal-head"><h3>${esc(item.title)}</h3><button type="button" class="modal-close" data-act="close-help" aria-label="Tutup">&times;</button></div>
-    <div class="modal-body">${item.body}</div>
-    <div class="modal-foot"><button type="button" class="btn primary sm" data-act="close-help">Mengerti</button></div>
-  </dialog>`;
+  return `<div class="popover-card" id="help-popover" role="dialog">
+    <div class="popover-head"><span>${esc(item.title)}</span><button type="button" class="popover-close" data-act="close-help" aria-label="Tutup">&times;</button></div>
+    <div class="popover-body">${item.body}</div>
+  </div>`;
+}
+
+function positionPopover() {
+  const pop = document.getElementById('help-popover');
+  const anchor = ui.helpAnchor;
+  if (!pop || !anchor || !document.body.contains(anchor)) return;
+  const r = anchor.getBoundingClientRect();
+  const pw = pop.offsetWidth, ph = pop.offsetHeight;
+  let top = r.bottom + 8;
+  let left = r.left + (r.width / 2) - (pw / 2);
+  if (top + ph > window.innerHeight - 12) top = Math.max(12, r.top - ph - 8);
+  left = Math.max(12, Math.min(window.innerWidth - pw - 12, left));
+  pop.style.top = `${top}px`;
+  pop.style.left = `${left}px`;
 }
 
 function toast(msg) {
@@ -106,11 +128,8 @@ function icon(name) {
 function render() {
   const view = { dashboard: viewDashboard, dokumen: viewDocuments, target: viewTargets, pengaturan: viewSettings }[ui.route] || viewDashboard;
   const scroll = window.scrollY;
-  app.innerHTML = header() + `<main class="wrap main">${view()}</main>` + renderModal() + (ui.toast ? `<div class="toast" role="status">${esc(ui.toast)}</div>` : '');
-  const dlg = document.getElementById('help-dialog');
-  if (dlg && typeof dlg.showModal === 'function' && !dlg.open) {
-    try { dlg.showModal(); } catch (e) {}
-  }
+  app.innerHTML = header() + `<main class="wrap main">${view()}</main>` + renderPopover() + (ui.toast ? `<div class="toast" role="status">${esc(ui.toast)}</div>` : '');
+  positionPopover();
   window.scrollTo(0, scroll);
 }
 
@@ -148,7 +167,6 @@ function tabSus() {
   const lower = proj ? [40, 30, 20, 10].find((b) => proj.mid >= b) : null;
   const lowerName = lower != null ? scoreCategory(lower - 0.01) : null;
 
-  // Status bar ringkas (1 baris tanpa pengulangan)
   const nowY = new Date().getFullYear();
   const pending = L.editionYear < nowY;
   const srTxt = s.sr ? `SR ${s.sr.year}` : `SR ${L.dataFY + 1}`;
@@ -183,10 +201,11 @@ function meiTable(s) {
     const dirs = new Set(sigs.filter((i) => i.signal.strength === 'kuat').map((i) => i.signal.dir));
     const label = !sigs.length ? ['na', 'Tetap'] : dirs.size > 1 ? ['mix', 'Campuran'] : dirs.has('up') ? ['up', 'Membaik'] : dirs.has('down') ? ['down', 'Memburuk'] : ['na', 'Lemah'];
     const mgmtPct = Math.min(100, Math.max(0, m.management || 0));
+    const barCls = mgmtPct >= 75 ? 'high' : mgmtPct >= 40 ? 'mid' : 'low';
     return `<div class="trow-wrap"><button class="trow mei" data-act="open-sus" data-v="${esc(m.name)}" aria-expanded="${open}">
       <span class="b">${esc(m.name)}</span>
       <span class="m num">${fmtNum(m.exposure)} <span class="small">(${esc(m.exposureCat || '')})</span></span>
-      <span class="bar-wrap"><span class="bar-track"><span class="bar-fill sus" style="width:${mgmtPct}%"></span></span><span class="num small b">${fmtNum(m.management, 0)}</span></span>
+      <span class="bar-wrap"><span class="bar-track"><span class="bar-fill ${barCls}" style="width:${mgmtPct}%"></span></span><span class="num small b">${fmtNum(m.management, 0)}</span></span>
       <span class="b num">${fmtNum(m.unmanaged)}</span>
       <span class="m num">${fmtNum(m.contribution, 0)}%</span>
       <span><b class="proj-v num">${projTxt}</b> <span class="lbl ${label[0]}">${label[1]}</span></span>
@@ -206,11 +225,14 @@ function meiDetail(m, s) {
   const inds = m.indicators.filter((i) => i.raw < 100 || i.signal || i.override != null);
   const rows = inds.map((i) => {
     const rawPct = Math.min(100, Math.max(0, i.raw || 0));
-    const barCls = rawPct >= 75 ? 'good' : rawPct >= 40 ? 'sus' : 'warn';
+    const tier = rawPct >= 75 ? ['high', 'Optimal'] : rawPct >= 40 ? ['mid', 'Cukup'] : ['low', 'Rendah'];
     const actionTxt = i.signal ? i.signal.text : recommendationFor(i);
     return `<div class="irow">
       <span class="b">${esc(i.name)}</span>
-      <span class="bar-wrap"><span class="bar-track"><span class="bar-fill ${barCls}" style="width:${rawPct}%"></span></span><span class="num b">${i.raw}</span></span>
+      <div class="score-cell">
+        <div class="score-top"><span class="num b">${i.raw}</span><span class="score-tag ${tier[0]}">${tier[1]}</span></div>
+        <div class="bar-track"><div class="bar-fill ${tier[0]}" style="width:${rawPct}%"></div></div>
+      </div>
       <span class="m num">${i.weight}%</span>
       <span class="m small">${esc(i.reason || '–')}</span>
       <span class="small ${i.signal ? (i.signal.dir === 'up' ? 'good b' : i.signal.dir === 'down' ? 'bad b' : 'm') : 'm'}">${esc(actionTxt)}</span>
@@ -227,7 +249,7 @@ function meiDetail(m, s) {
       <span><b>Fokus Isu:</b> ${esc(SUS_MEI[m.name] || m.definition || m.name)}</span>
       <span class="muted small">· Unmanaged: <b>${fmtNum(m.unmanaged)}</b> (MRF ${fmtNum((m.mrf ?? 1) * 100, 0)}%)</span>
     </div>
-    <div class="scroll"><div class="itbl"><div class="ihead"><span>Indikator</span><span>Skor</span><span>Bobot</span><span>Temuan Penilai</span><span>Status SR / Aksi Prioritas</span><span>Proyeksi</span><span>Dampak</span><span>Simulasi</span></div>${rows || '<div class="muted small pad">Semua indikator sudah maksimal (100).</div>'}</div></div>
+    <div class="scroll"><div class="itbl"><div class="ihead"><span>Indikator</span><span>Skor ${helpBtn('skor-indikator')}</span><span>Bobot</span><span>Temuan Penilai</span><span>Status SR / Aksi Prioritas</span><span>Proyeksi</span><span>Dampak</span><span>Simulasi</span></div>${rows || '<div class="muted small pad">Semua indikator sudah maksimal (100).</div>'}</div></div>
     ${full ? `<p class="muted small">Sudah optimal (100): ${full}.</p>` : ''}
     ${top.length ? `<div class="recs"><div class="k">Langkah Aksi Tercepat</div><ul>${top.map((i) => `<li><b>${esc(i.name)}:</b> ${esc(recommendationFor(i))}</li>`).join('')}</ul></div>` : ''}
   </div>`;
@@ -272,7 +294,7 @@ function tabMsci() {
     projection = { x, mid: ind.ias, lo: ind.lo, hi: ind.hi, label: `${fmtNum(ind.ias, 2)} · ${ind.letter}`, range: `WAKIS ${fmtNum(ind.wakis, 2)}`, sub: ind.simChanged ? 'simulasi' : 'indikasi terkini' };
   }
   const evs = P.events.filter((e) => e.provider === 'MSCI').map((e) => {
-    if (projection && +U.date.slice(0, 4) === +e.year) return { x: projection.x, text: 'Kontroversi (klik)' };
+    if (projection && +U.date.slice(0, 4) === +e.year) return { x: projection.x, text: 'Kontroversi' };
     let i = -1;
     shown.forEach((a, k) => { if (+a.date.slice(0, 4) === +e.year) i = k; });
     return { x: i >= 0 ? i : null, text: 'Kontroversi' };
@@ -287,7 +309,6 @@ function tabMsci() {
   const safe = ref != null ? ref - minScoreOf(refLetter || letterFromIas(ref)) : null;
   const nextUp = ref != null ? THRESHOLDS.find((t) => t > ref) : null;
 
-  // Gabungan status bar tunggal tanpa redundansi (menggantikan 2 banner panjang)
   const srY = years(P.sr).pop();
   const hasGapSR = L.dataFY && srY && L.dataFY < srY;
   const isStale = hasInd && ind.stale;
@@ -507,7 +528,8 @@ function coverage() {
 }
 
 function extractionCheck() {
-  const susRows = years(P.sus).map((y) => {
+  const susYears = years(P.sus);
+  const susRows = susYears.map((y) => {
     const e = P.sus[y];
     return `<div class="trow ex"><span class="b">${y}</span>
       ${inp(`sus.${y}.score`, e.score, 'Risk score')}${inp(`sus.${y}.exposure.score`, e.exposure && e.exposure.score, 'Exposure')}${inp(`sus.${y}.management.score`, e.management && e.management.score, 'Management')}${inp(`sus.${y}.dataFY`, e.dataFY, 'FY', 1)}
@@ -516,14 +538,14 @@ function extractionCheck() {
   const msciList = [...byDate(P.msci).map((e) => ({ e, store: 'msci' })), ...byDate(P.msciUpdates).map((e) => ({ e, store: 'msciUpdates' }))].sort((x, y) => x.e.date.localeCompare(y.e.date));
   const msciRows = msciList.map(({ e, store }) => {
     const key = `${store}.${e.date}`;
-    return `<div class="msci-ed"><div class="trow exm"><span class="b">${store === 'msci' ? 'Action' : 'Update'}<br><span class="muted small">${esc(e.date)}</span></span>
+    return `<div class="trow exm"><span class="b">${store === 'msci' ? 'Action' : 'Update'}<br><span class="muted small">${esc(e.date)}</span></span>
       <label class="fld"><select data-bind="field" data-path="${key}.letter" data-type="text"><option value="">–</option>${LETTERS.slice().reverse().map((l) => `<option ${e.letter === l ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       ${inp(`${key}.ias`, e.ias, 'IAS')}${inp(`${key}.wakis`, e.wakis, 'WAKIS')}${inp(`${key}.min`, e.min, 'Min')}${inp(`${key}.max`, e.max, 'Max')}
-      <span class="muted small">${esc(e.source || '')}</span><button class="btn sm ghost" data-act="del-msci" data-store="${store}" data-v="${esc(e.date)}">Hapus</button></div></div>`;
+      <span class="muted small">${esc(e.source || '')}</span><button class="btn sm ghost" data-act="del-msci" data-store="${store}" data-v="${esc(e.date)}">Hapus</button></div>`;
   }).join('');
-  return `<section class="card"><div class="card-head"><div><h2>Koreksi &amp; Input Manual Data</h2><div class="muted small">Ubah angka di bawah jika perlu penyesuaian manual.</div></div><div class="form-row"><button class="btn sm" data-act="add-sus">+ Sustainalytics</button><button class="btn sm" data-act="add-msci">+ MSCI</button></div></div>
-    <h3>Sustainalytics</h3>${susRows ? `<div class="scroll"><div class="tbl" style="min-width:800px"><div class="thead ex"><span>Tahun</span><span>Risk Score</span><span>Exposure</span><span>Management</span><span>Data FY</span><span>Sumber</span><span></span></div>${susRows}</div></div>` : '<p class="muted small">Belum ada.</p>'}
-    <h3>MSCI</h3>${msciRows ? `<div class="scroll"><div class="tbl" style="min-width:900px"><div class="thead exm"><span>Tanggal</span><span>Huruf</span><span>IAS</span><span>WAKIS</span><span>Min</span><span>Max</span><span>Sumber</span><span></span></div>${msciRows}</div></div>` : '<p class="muted small">Belum ada.</p>'}
+  return `<section class="card"><div class="card-head"><div><h2>Koreksi &amp; Input Manual Data</h2><div class="muted small">Klik bagian di bawah untuk membuka tabel koreksi atau input manual.</div></div><div class="form-row"><button class="btn sm" data-act="add-sus">+ Sustainalytics</button><button class="btn sm" data-act="add-msci">+ MSCI</button></div></div>
+    <details class="fold-card"><summary>Data Sustainalytics (${susYears.length} edisi)</summary><div class="fold-body">${susRows ? `<div class="scroll"><div class="tbl" style="min-width:780px"><div class="thead ex"><span>Tahun</span><span>Risk Score</span><span>Exposure</span><span>Management</span><span>Data FY</span><span>Sumber</span><span></span></div>${susRows}</div></div>` : '<p class="muted small">Belum ada data.</p>'}</div></details>
+    <details class="fold-card"><summary>Data MSCI (${msciList.length} riwayat)</summary><div class="fold-body">${msciRows ? `<div class="scroll"><div class="tbl" style="min-width:860px"><div class="thead exm"><span>Tanggal</span><span>Huruf</span><span>IAS</span><span>WAKIS</span><span>Min</span><span>Max</span><span>Sumber</span><span></span></div>${msciRows}</div></div>` : '<p class="muted small">Belum ada data.</p>'}</div></details>
   </section>`;
 }
 
@@ -666,12 +688,20 @@ function setPath(obj, path, value) {
 }
 
 document.addEventListener('click', async (e) => {
-  if (e.target.id === 'help-dialog') { ui.helpKey = null; render(); return; }
+  if (!e.target.closest('#help-popover') && !e.target.closest('[data-act="help"]') && ui.helpKey) {
+    ui.helpKey = null; ui.helpAnchor = null; render();
+  }
   const t = e.target.closest('[data-act]');
   if (!t) return;
   const act = t.dataset.act, v = t.dataset.v;
-  if (act === 'help') { ui.helpKey = v; render(); }
-  else if (act === 'close-help') { ui.helpKey = null; render(); }
+  if (act === 'help') {
+    e.stopPropagation();
+    if (ui.helpKey === v && ui.helpAnchor === t) { ui.helpKey = null; ui.helpAnchor = null; }
+    else { ui.helpKey = v; ui.helpAnchor = t; }
+    render();
+    return;
+  }
+  else if (act === 'close-help') { ui.helpKey = null; ui.helpAnchor = null; render(); return; }
   else if (act === 'tab') { ui.tab = v; render(); }
   else if (act === 'gap-tab') { ui.gapTab = v; render(); }
   else if (act === 'open-sus') { ui.openSus = ui.openSus === v ? null : v; render(); }
@@ -708,8 +738,17 @@ document.addEventListener('click', async (e) => {
   } else if (act === 'del-event') { P.events = P.events.filter((x) => x.id !== v); persist(); render(); }
 });
 
+document.addEventListener('mouseover', (e) => {
+  const btn = e.target.closest('[data-act="help"]');
+  if (btn && (ui.helpKey !== btn.dataset.v || ui.helpAnchor !== btn)) {
+    ui.helpKey = btn.dataset.v;
+    ui.helpAnchor = btn;
+    render();
+  }
+});
+
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && ui.helpKey) { ui.helpKey = null; render(); }
+  if (e.key === 'Escape' && ui.helpKey) { ui.helpKey = null; ui.helpAnchor = null; render(); }
 });
 
 document.addEventListener('change', async (e) => {
