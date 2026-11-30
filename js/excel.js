@@ -1,4 +1,4 @@
-// js/excel.js — Ekspor Laporan Excel Lengkap (Ringkasan, Grafik Gap PNG, & Longlist Tracker)
+// js/excel.js — Ekspor Laporan Excel Lengkap (Ringkasan, Grafik Gap PNG, & Longlist Detail Tracker + PIC)
 import { gapList } from './model.js';
 
 function renderAspectChartPng(susList, msciList) {
@@ -57,9 +57,7 @@ export async function exportExcel(P, extra = {}) {
 
   const susList = extra.susLonglist || [];
   const msciList = extra.msciLonglist || [];
-  const getTrack = extra.getTrack || ((id) => (P.actionTracker && P.actionTracker[id]) || { status: 'Belum Mulai', note: '' });
 
-  // 1. Sheet Ringkasan & Grafik Distribusi Gap
   const wsSum = wb.addWorksheet('Analisa Gap & Grafik');
   wsSum.columns = [{ width: 24 }, { width: 22 }, { width: 18 }, { width: 18 }];
   wsSum.addRow([`ESG Rating Gap Analysis — ${P.settings.company || 'Perusahaan'}`]).font = { bold: true, size: 14 };
@@ -85,7 +83,6 @@ export async function exportExcel(P, extra = {}) {
     wsSum.addImage(imgId, { tl: { col: 0, row: 10 }, ext: { width: 640, height: 270 } });
   } catch (e) {}
 
-  // 2. Sheet Longlist Sustainalytics (< 100)
   const wsSus = wb.addWorksheet('Longlist Sustainalytics');
   wsSus.columns = [
     { header: 'Aspek', key: 'aspect', width: 16 },
@@ -96,47 +93,46 @@ export async function exportExcel(P, extra = {}) {
     { header: 'Bobot (%)', key: 'weight', width: 12 },
     { header: 'Praktik / Temuan Saat Ini', key: 'practice', width: 42 },
     { header: 'Prioritas Tindak Lanjut', key: 'action', width: 42 },
+    { header: 'Fungsi Terkait / PIC', key: 'pic', width: 22 },
     { header: 'Status Progres SR', key: 'status', width: 22 },
     { header: 'Catatan & Kendala', key: 'note', width: 36 }
   ];
   wsSus.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
   wsSus.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF4C1D95' } };
   susList.forEach((g) => {
-    const tr = getTrack(g.id);
     wsSus.addRow({
-      aspect: g.aspect, code: g.code, name: g.name, mei: g.mei,
+      aspect: g.aspect, code: g.code, name: g.name, mei: g.group,
       raw: g.raw, weight: g.weight, practice: g.practice, action: g.action,
-      status: tr.status, note: tr.note || ''
+      pic: g.pic || '', status: g.status || 'Belum Mulai', note: g.note || ''
     });
   });
 
-  // 3. Sheet Longlist MSCI (< 10 vs Peer)
   const wsMsci = wb.addWorksheet('Longlist MSCI');
   wsMsci.columns = [
     { header: 'Aspek', key: 'aspect', width: 16 },
-    { header: 'Key Issue', key: 'name', width: 30 },
+    { header: 'Key Issue', key: 'keyIssue', width: 26 },
+    { header: 'Sub-Indikator', key: 'name', width: 32 },
     { header: 'Bobot (%)', key: 'weight', width: 12 },
-    { header: 'Skor Perusahaan', key: 'score', width: 16 },
+    { header: 'Skor / Deduksi', key: 'score', width: 16 },
     { header: 'Rata-rata Peer Industri', key: 'peer', width: 20 },
     { header: 'Selisih vs Peer', key: 'diff', width: 16 },
     { header: 'Praktik / Catatan MSCI', key: 'practice', width: 42 },
     { header: 'Prioritas Tindak Lanjut', key: 'action', width: 42 },
+    { header: 'Fungsi Terkait / PIC', key: 'pic', width: 22 },
     { header: 'Status Progres SR', key: 'status', width: 22 },
     { header: 'Catatan & Kendala', key: 'note', width: 36 }
   ];
   wsMsci.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
   wsMsci.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E3A8A' } };
   msciList.forEach((g) => {
-    const tr = getTrack(g.id);
     wsMsci.addRow({
-      aspect: g.aspect, name: g.name, weight: g.weight,
-      score: g.score, peer: g.peer, diff: g.diffPeer,
+      aspect: g.aspect, keyIssue: g.group, name: g.name, weight: g.weight,
+      score: g.deduction != null ? g.deduction : g.score, peer: g.peer, diff: g.diffPeer,
       practice: g.practice, action: g.action,
-      status: tr.status, note: tr.note || ''
+      pic: g.pic || '', status: g.status || 'Belum Mulai', note: g.note || ''
     });
   });
 
-  // 4. Sheet Prioritas Ringkas
   const wsGap = wb.addWorksheet('Prioritas Ringkas');
   wsGap.columns = [
     { header: 'Lembaga', key: 'provider', width: 16 },
