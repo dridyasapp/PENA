@@ -1,15 +1,15 @@
 // ESG Rating Analyzer — Navigasi Ringkas, Repositori Dokumen, Pop-Up Anti-Kedip & Prioritas Aksi Detail Editor.
 import * as pdfjsLib from '../vendor/pdfjs/pdf.min.mjs';
 import { extractPages, sha256 } from './pdf-text.js?v=2.4';
-import { analyzeDocument } from './parsers/detect.js?v=2.4';
+import { analyzeDocument } from './parsers/detect.js?v=2.4.1';
 import { loadProject, saveProject, resetProject, exportProjectFile, importProjectFile, idbPut, idbGet } from './store.js?v=2.4';
 import { susModel, msciModel, recommendationFor, snapshotProjections, years, targetStatusSus, targetStatusMsci, msciRec, byDate } from './model.js?v=2.4';
 import { trendChart } from './charts.js?v=2.4';
-import { exportExcel } from './excel.js?v=2.4';
+import { exportExcel } from './excel.js?v=2.4.1';
 import { scoreCategory } from './engine/sustainalytics.js?v=2.4';
 import { LETTERS, letterFromIas, minScoreOf, THRESHOLDS, letterIndex, iasPerPoint } from './engine/msci.js?v=2.4';
 import { SUS_MEI, MSCI_KI } from './data/dictionary.js?v=2.4';
-import { addSnapshots, listSnapshots, defaultPair, diffSnapshots, seedSnapshots, removeSnapshotsOfDoc } from './engine/snapshots.js?v=2.4';
+import { addSnapshots, listSnapshots, defaultPair, diffSnapshots, seedSnapshots, removeSnapshotsOfDoc } from './engine/snapshots.js?v=2.4.1';
 import { renderPriorityTab, buildSusLonglist, buildMsciLonglist, getTrack, setTrack, MSCI_SUB_CATALOG } from './longlist.js?v=2.4';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdfjs/pdf.worker.min.mjs', import.meta.url).href;
@@ -116,10 +116,10 @@ const HELP_TOPICS = {
   'snapshot': {
     title: 'Pembaruan Penuh vs Parsial',
     body: `<div class="sym-list">
-      <div class="sym-item"><span class="sym-badge">●</span><div><b>Penuh:</b> rating action MSCI baru atau full update Sustainalytics baru.</div></div>
-      <div class="sym-item"><span class="sym-badge">○</span><div><b>Parsial:</b> laporan dengan tanggal update lebih baru, tetapi rating action/full update sama.</div></div>
+      <div class="sym-item"><span class="sym-badge">●</span><div><b>Penuh:</b> tanggal laporan sama dengan tanggal full update (Sustainalytics) atau rating action (MSCI).</div></div>
+      <div class="sym-item"><span class="sym-badge">○</span><div><b>Parsial:</b> tanggal Last Update lebih baru dari full update atau rating action.</div></div>
     </div>
-    <p>Setiap laporan disimpan sebagai snapshot. Pilih dua snapshot untuk melihat apa saja yang berubah.</p>`
+    <p>Bawaan: laporan terbaru dibandingkan dengan laporan Last Update sebelumnya. Pilihan Dari/Ke bisa diubah.</p>`
   },
   'simbol-grafik': {
     title: 'Arti Simbol Grafik Tren',
@@ -217,7 +217,7 @@ function header() {
     <nav class="nav" aria-label="Menu utama">${nav.map(([r, l]) => `<a href="#/${r}" class="${ui.route === r ? 'on' : ''}">${l}</a>`).join('')}</nav>
     <div class="actions">
       <button class="btn update-btn" data-act="force-update" title="Muat ulang versi terbaru dari GitHub tanpa cache">${icon('refresh')}Muat Ulang</button>
-      <button class="btn" data-act="export-project">Ekspor Proyek</button>
+      <button class="btn" data-act="export-project">Save All Data</button>
       <button class="btn primary" data-act="excel">${icon('download')}Unduh Excel</button>
     </div>
   </div></header>`;
@@ -862,7 +862,7 @@ function panelTargets() {
 function panelGeneral() {
   return `<section class="card"><h2>Profil Perusahaan</h2><div class="form-row"><label class="fld grow"><span>Nama Perusahaan</span><input value="${esc(P.settings.company)}" data-bind="company"></label><label class="fld grow"><span>Situs Web</span><input value="${esc(P.settings.website)}" data-bind="website"></label></div></section>
     <section class="card"><h2>Cadangan Data Proyek</h2><p class="muted small">Simpan atau pulihkan seluruh data proyek dalam format JSON</p>
-      <div class="form-row"><button class="btn primary" data-act="export-project">Ekspor Proyek (.json)</button><label class="btn">Impor Proyek<input type="file" id="import" accept="application/json" hidden></label><button class="btn danger" data-act="reset">Hapus Semua Data</button></div>
+      <div class="form-row"><button class="btn primary" data-act="export-project">Save All Data</button><label class="btn">Impor Proyek<input type="file" id="import" accept="application/json" hidden></label><button class="btn danger" data-act="reset">Hapus Semua Data</button></div>
       <p class="muted small">Terakhir disimpan: ${P.updatedAt ? new Date(P.updatedAt).toLocaleString('id-ID') : '–'}</p></section>`;
 }
 
@@ -880,7 +880,10 @@ async function handleFiles(files) {
     try {
       const buf = await f.arrayBuffer();
       const hash = await sha256(buf);
-      if (P.docs[hash] || seen.has(hash)) { Object.assign(b, { status: 'Duplikat', state: 'dup', label: P.docs[hash] ? P.docs[hash].label : 'Berkas sama' }); render(); continue; }
+      // Berkas lama yang belum punya snapshot (diunggah sebelum v2.4 atau sempat tertimpa) boleh diproses ulang.
+      const known = P.docs[hash];
+      const needsSnap = known && ['sustainalytics', 'msci'].includes(known.provider) && !(P.snapshots || []).some((x) => x.doc === hash);
+      if ((known && !needsSnap) || seen.has(hash)) { Object.assign(b, { status: 'Duplikat', state: 'dup', label: P.docs[hash] ? P.docs[hash].label : 'Berkas sama' }); render(); continue; }
       seen.add(hash);
       b.status = 'Membaca PDF…'; render();
       const doc = await pdfjsLib.getDocument({ data: new Uint8Array(buf), verbosity: 0 }).promise;
@@ -920,6 +923,13 @@ async function commit(r, pages, name, hash, b) {
   const doc = { name, type: r.type, addedAt: new Date().toISOString() };
   b.notes = [];
   if (r.type === 'sustainalytics') {
+    if (!r.lastUpdate) {
+      // Tanggal last update wajib ada agar laporan bisa dibandingkan dengan laporan sebelumnya.
+      const fromName = /(\d{2})(\d{2})(20\d{2})/.exec(name);
+      const guess = fromName ? `${fromName[3]}-${fromName[2]}-${fromName[1]}` : (r.fullUpdate || '');
+      const v = prompt(`Tanggal "Last Update" pada ${name} tidak terbaca. Isi tanggalnya (YYYY-MM-DD):`, guess);
+      if (v && /^\d{4}-\d{2}-\d{2}$/.test(v.trim())) r.lastUpdate = v.trim();
+    }
     const y = r.editionYear;
     // Laporan lama tetap disimpan sebagai snapshot, tetapi tidak menggantikan data edisi yang lebih baru.
     const cur = P.sus[y];
