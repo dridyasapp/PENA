@@ -1,57 +1,13 @@
 // js/longlist.js — Deteksi Otomatis Longlist dari Laporan Rating, Klasifikasi Akurat, & Tab Detail Editor per Indikator
-import { susModel, msciModel, recommendationFor, msciRec } from './model.js';
+import { susModel, msciModel, recommendationFor, msciRec } from './model.js?v=2.4';
+import { MSCI_SUB_CATALOG } from './data/dictionary.js?v=2.4';
+import { msciSubFollowUp, matchCatalog, subAction } from './engine/msci-sub.js?v=2.4';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmtNum = (x, d = 1) => (x == null || x === '' || isNaN(x) ? '–' : (+x).toFixed(d));
 const signed = (x, d = 1) => (x == null || isNaN(x) ? '–' : (x > 0 ? '+' : x < 0 ? '−' : '') + Math.abs(x).toFixed(d));
 
-export const MSCI_SUB_CATALOG = [
-  { keyIssue: 'Carbon Emissions', name: 'Target Completeness', aspect: 'Program', action: 'Tetapkan target absolut Scope 1+2 grup dengan tahun dasar & target; tambahkan target Scope 3.' },
-  { keyIssue: 'Carbon Emissions', name: 'Cleaner Energy Use', aspect: 'Program', action: 'Tetapkan target porsi energi bersih & proyek EBT operasional dengan skema dan tenggat jelas.' },
-  { keyIssue: 'Carbon Emissions', name: 'GHG Emissions Performance', aspect: 'Implementasi', action: 'Turunkan intensitas GHG lewat reduksi flaring, metana, dan efisiensi energi.' },
-  { keyIssue: 'Carbon Emissions', name: 'Target Progress & Disclosure', aspect: 'Pengungkapan', action: 'Publikasikan baseline, target, dan realisasi penurunan emisi tahunan secara konsisten.' },
-  { keyIssue: 'Carbon Emissions', name: 'Capture GHG Emissions (CCS/CCUS)', aspect: 'Pengungkapan', action: 'Ungkap portofolio CCS/CCUS: kapasitas, volume CO2, jadwal FID & operasi.' },
-  { keyIssue: 'Carbon Emissions', name: 'Operational Energy Efficiency', aspect: 'Pengungkapan', action: 'Kuantifikasi penghematan energi dan reduksi emisi per program.' },
-  { keyIssue: 'Toxic Emissions & Waste', name: 'Environmental Policy Coverage', aspect: 'Kebijakan', action: 'Lengkapi kebijakan dampak lingkungan untuk seluruh operasi utama dan rantai pasok.' },
-  { keyIssue: 'Toxic Emissions & Waste', name: 'Toxic Emissions & Waste Target Status', aspect: 'Program', action: 'Tetapkan target kuantitatif pengurangan limbah B3 dan emisi udara (SOx, NOx, VOC, PM).' },
-  { keyIssue: 'Toxic Emissions & Waste', name: 'Target Comprehensiveness', aspect: 'Program', action: 'Pastikan target mencakup seluruh parameter material beserta tahun dasar dan tenggat.' },
-  { keyIssue: 'Toxic Emissions & Waste', name: 'Environmental Impact Audits', aspect: 'Program', action: 'Jalankan audit lingkungan berkala di seluruh lokasi dan ungkap cakupan lokasinya.' },
-  { keyIssue: 'Toxic Emissions & Waste', name: 'Supply Chain Toxic Reduction Program', aspect: 'Program', action: 'Terapkan penapisan dan audit lingkungan berkala bagi pemasok utama.' },
-  { keyIssue: 'Toxic Emissions & Waste', name: 'SOx Emissions Performance', aspect: 'Implementasi', action: 'Jalankan program reduksi SOx di kilang & pembangkit dengan target penurunan tahunan.' },
-  { keyIssue: 'Toxic Emissions & Waste', name: 'NOx Emissions Performance', aspect: 'Implementasi', action: 'Terapkan low-NOx burner dan optimasi pembakaran dengan target tahunan.' },
-  { keyIssue: 'Toxic Emissions & Waste', name: 'VOC Emissions Performance', aspect: 'Implementasi', action: 'Lanjutkan program LDAR (Leak Detection and Repair) dan vapor recovery.' },
-  { keyIssue: 'Toxic Emissions & Waste', name: 'Hazardous Waste Performance', aspect: 'Implementasi', action: 'Tetapkan target reduksi dan pemanfaatan limbah B3 serta jelaskan penyebab fluktuasi.' },
-  { keyIssue: 'Toxic Emissions & Waste', name: 'Environmental Management System (EMS)', aspect: 'Pengungkapan', action: 'Ungkap % lokasi bersertifikat ISO 14001 serta cakupan EMS di seluruh grup.' },
-  { keyIssue: 'Biodiversity & Land Use', name: 'Biodiversity & Reclamation Policy', aspect: 'Kebijakan', action: 'Perluas kebijakan biodiversitas dan reklamasi ke seluruh operasi grup & rantai pasok biofuel.' },
-  { keyIssue: 'Biodiversity & Land Use', name: 'External Stakeholders Partnership', aspect: 'Program', action: 'Jalin kemitraan/verifikasi dengan lembaga konservasi internasional di lokasi sensitif.' },
-  { keyIssue: 'Biodiversity & Land Use', name: 'Ecosystem Protection Programs', aspect: 'Program', action: 'Perluas program perlindungan ekosistem ke seluruh lokasi utama dan ungkap luasannya.' },
-  { keyIssue: 'Biodiversity & Land Use', name: 'Oil Spills Performance', aspect: 'Implementasi', action: 'Pertahankan mitigasi tumpahan minyak dan ungkap volume tumpahan tahunan secara transparan.' },
-  { keyIssue: 'Biodiversity & Land Use', name: 'Third-Party Biodiversity Standard', aspect: 'Pengungkapan', action: 'Adopsi dan ungkap standar pihak ketiga (mis. IFC PS6 / IPIECA) beserta cakupannya.' },
-  { keyIssue: 'Health & Safety', name: 'H&S Improvement Target', aspect: 'Program', action: 'Tetapkan target kuantitatif penurunan TRIR dan LTIF tahunan (mencakup pekerja & kontraktor).' },
-  { keyIssue: 'Health & Safety', name: 'Fatalities Performance', aspect: 'Implementasi', action: 'Lakukan investigasi akar masalah tiap fatalitas dan ungkap langkah korektifnya.' },
-  { keyIssue: 'Health & Safety', name: 'Lost Time Incident Rate (LTIR)', aspect: 'Implementasi', action: 'Jalankan program penurunan LTIR berbasis analisis insiden kontraktor & pekerja.' },
-  { keyIssue: 'Health & Safety', name: 'Total Recordable Injury Rate (TRIR)', aspect: 'Implementasi', action: 'Pertahankan tren penurunan TRIR dan tetapkan target tahunan terukur.' },
-  { keyIssue: 'Health & Safety', name: 'H&S in CEO / Executive Pay', aspect: 'Pengungkapan', action: 'Masukkan dan ungkap indikator K3 sebagai komponen penilaian KPI Direksi.' },
-  { keyIssue: 'Health & Safety', name: 'H&S Certification (ISO 45001)', aspect: 'Pengungkapan', action: 'Ungkap persentase lokasi operasional yang telah tersertifikasi ISO 45001.' },
-  { keyIssue: 'Community Relations', name: 'Security Providers Code of Conduct', aspect: 'Kebijakan', action: 'Terapkan Voluntary Principles on Security & Human Rights di seluruh kontrak jasa pengamanan.' },
-  { keyIssue: 'Community Relations', name: 'Community Impact Assessment (FPIC)', aspect: 'Kebijakan', action: 'Adopsi prinsip FPIC dan asesmen dampak sosial sebelum memasuki wilayah proyek baru.' },
-  { keyIssue: 'Community Relations', name: 'Human Rights Policy Monitoring', aspect: 'Program', action: 'Tetapkan indikator, asesmen risiko HAM berkala, dan pelaporan efektivitas pemulihan HAM.' },
-  { keyIssue: 'Corporate Governance', name: 'Clawbacks & Malus Policy', aspect: 'Kebijakan', action: 'Tetapkan kebijakan clawback/malus atas insentif variabel Direksi.' },
-  { keyIssue: 'Corporate Governance', name: 'Pay Linked to Sustainability', aspect: 'Kebijakan', action: 'Masukkan indikator kinerja iklim dan K3 ke dalam KPI serta remunerasi Direksi.' },
-  { keyIssue: 'Corporate Governance', name: 'Board Majority Independent', aspect: 'Implementasi', action: 'Tingkatkan proporsi Komisaris Independen hingga menjadi mayoritas di Dewan Komisaris.' },
-  { keyIssue: 'Corporate Governance', name: 'Audit Committee Independence', aspect: 'Implementasi', action: 'Pastikan Komite Audit diketuai dan didominasi oleh anggota independen.' },
-  { keyIssue: 'Corporate Governance', name: 'Audit Committee Industry Expert', aspect: 'Implementasi', action: 'Tambahkan anggota Komite Audit yang memiliki latar belakang keahlian industri energi.' },
-  { keyIssue: 'Corporate Governance', name: 'Pay Committee Independence', aspect: 'Implementasi', action: 'Pastikan Komite Remunerasi dipimpin oleh anggota Komisaris Independen.' },
-  { keyIssue: 'Corporate Governance', name: 'Female Directors (>= 30%)', aspect: 'Implementasi', action: 'Dorong keterwakilan perempuan di jajaran Dewan hingga mencapai minimal 30%.' },
-  { keyIssue: 'Corporate Governance', name: 'Related Party Transactions', aspect: 'Pengungkapan', action: 'Ungkap kebijakan harga wajar, persetujuan komite independen, dan rincian transaksi material.' },
-  { keyIssue: 'Corporate Governance', name: 'Executive Pay Disclosure', aspect: 'Pengungkapan', action: 'Ungkap rincian komponen remunerasi Direksi dan Dewan Komisaris secara transparan.' },
-  { keyIssue: 'Corporate Governance', name: 'Controlling Shareholder & Gov. Intervention', aspect: 'Pengungkapan', action: 'Ungkap batas kewenangan pemegang saham pengendali dan mekanisme keputusan independen.' },
-  { keyIssue: 'Corporate Governance', name: 'Board Risk Expertise & Overboarding', aspect: 'Pengungkapan', action: 'Publikasikan matriks kompetensi Dewan (termasuk manajemen risiko) serta rangkap jabatan.' },
-  { keyIssue: 'Corporate Behavior', name: 'Supplier Anti-Corruption Policy', aspect: 'Kebijakan', action: 'Wajibkan kebijakan antikorupsi bagi seluruh pemasok disertai proses due diligence.' },
-  { keyIssue: 'Corporate Behavior', name: 'Ethics & Anti-Corruption Training', aspect: 'Program', action: 'Wajibkan dan ungkap tingkat penyelesaian pelatihan etika/antikorupsi bagi seluruh pekerja.' },
-  { keyIssue: 'Corporate Behavior', name: 'Ethics Oversight by Board Committee', aspect: 'Program', action: 'Tempatkan pengawasan program etika & kepatuhan langsung di bawah komite Dewan.' },
-  { keyIssue: 'Corporate Behavior', name: 'Periodic Ethics Audits (3-Year Cycle)', aspect: 'Program', action: 'Jalankan siklus audit etika dan antikorupsi berkala minimal setiap 3 tahun.' }
-];
+export { MSCI_SUB_CATALOG };
 
 // Klasifikasi cerdas: utamakan alasan penilai (reason/note) & kode indikator sebelum nama umum
 export function classifyAspect(name = '', reason = '', code = '') {
@@ -158,26 +114,41 @@ export function buildMsciLonglist(P) {
   const items = [];
   const addedNames = new Set();
 
+  const hasDeductions = parsedSubs.some((s) => s.level === 'deduction');
+  const kiWithSubs = new Set();
   for (const sub of parsedSubs) {
     if (sub.score != null && sub.score >= 10) continue;
-    const parentKi = kis.find((k) => k.name.toLowerCase().includes(sub.keyIssue.toLowerCase()) || sub.keyIssue.toLowerCase().includes(k.name.toLowerCase()));
-    const peer = sub.industryAvg != null ? sub.industryAvg : (parentKi ? parentKi.industryAvg : null);
+    if (sub.deduction != null && sub.deduction >= 0) continue;
+    if (/^theme/.test(sub.level || '') && hasDeductions) continue;
+    kiWithSubs.add(sub.keyIssue.toLowerCase());
+    const parentKi = kis.find((k) => k.name.toLowerCase() === sub.keyIssue.toLowerCase())
+      || kis.find((k) => /^Corporate/.test(sub.keyIssue) && /^Governance/.test(k.name))
+      || kis.find((k) => k.name.toLowerCase().includes(sub.keyIssue.toLowerCase()));
+    // Rata-rata industri hanya dipakai bila tersedia untuk sub-indikator itu sendiri (bukan rata-rata key issue).
+    const peer = sub.industryAvg != null ? sub.industryAvg : null;
     const diffPeer = peer != null && sub.score != null ? sub.score - peer : null;
-    const catMatch = MSCI_SUB_CATALOG.find((c) => c.name.toLowerCase() === sub.name.toLowerCase());
-    const autoAspect = catMatch ? catMatch.aspect : classifyAspect(sub.name, sub.note || '');
+    const sa = subAction(sub.name);
+    const catMatch = sa ? null : matchCatalog(sub.name, sub.keyIssue);
+    const autoAspect = sa ? sa.aspect : catMatch ? catMatch.aspect : classifyAspect(sub.name, sub.note || '');
     const id = `msci-sub::${sub.keyIssue}::${sub.name}`;
     const tr = getTrack(P, id);
-    const autoPractice = sub.note || (sub.deduction != null ? `Deduksi skor pilar ${sub.deduction.toFixed(2)} poin` : (sub.flag ? `Status evaluasi: ${sub.flag}` : (peer != null && sub.score != null ? (diffPeer < 0 ? `Tertinggal ${Math.abs(diffPeer).toFixed(1)} poin dari peer (${peer})` : `Di atas/setara peer (${peer})`) : 'Perlu penguatan dokumentasi & target')));
-    const autoAction = catMatch ? catMatch.action : msciRec(sub.keyIssue);
+    const trend = sub.delta ? ` ${sub.delta > 0 ? 'Naik' : 'Turun'} ${Math.abs(sub.delta).toFixed(1)} sejak rating action.` : '';
+    const autoPractice = sub.note
+      || (sub.deduction != null ? `Deduksi ${sub.deduction.toFixed(2)} poin${sub.theme ? ` (tema ${sub.theme})` : ''}.`
+        : sub.score != null ? `${sub.score <= 0 ? 'Belum memenuhi kriteria MSCI.' : sub.score < 5 ? 'Di bawah separuh skor maksimal.' : 'Sebagian kriteria terpenuhi.'}${trend}`
+          : 'Perlu penguatan dokumentasi dan target.');
+    const fu = msciSubFollowUp(sub, parentKi);
+    const autoAction = (sa && sa.action) || fu.action || (catMatch && catMatch.action) || msciRec(sub.keyIssue);
     addedNames.add(sub.name.toLowerCase());
     items.push({
       id,
       provider: 'MSCI',
       code: 'MSCI',
-      group: sub.keyIssue,
+      group: sub.theme ? `${sub.keyIssue} · ${sub.theme}` : sub.keyIssue,
       name: sub.name,
-      weight: parentKi ? parentKi.weight : null,
+      weight: sub.weight != null ? sub.weight : (parentKi ? parentKi.weight : null),
       score: sub.score,
+      delta: sub.delta ?? null,
       deduction: sub.deduction,
       flag: sub.flag,
       peer,
@@ -196,6 +167,8 @@ export function buildMsciLonglist(P) {
   for (const k of kis) {
     if (k.score != null && k.score >= 10) continue;
     const baseKiName = k.name.replace(/ Pillar$/, '');
+    // Bila laporan memuat rincian sub-indikator, katalog bawaan tidak dipakai agar tidak dobel.
+    if (kiWithSubs.has(baseKiName.toLowerCase()) || (/^Governance/.test(baseKiName) && [...kiWithSubs].some((x) => x.startsWith('corporate')))) continue;
     const catEntries = MSCI_SUB_CATALOG.filter((c) => c.keyIssue.toLowerCase() === baseKiName.toLowerCase());
     const kiNotes = (k.notes || []).join('; ');
 
@@ -290,16 +263,16 @@ export function renderPriorityTab(P, ui) {
   });
 
   const seg = `<div class="seg" role="tablist" aria-label="Lembaga rating">
-    <button role="tab" aria-selected="${sub === 'sus'}" class="${sub === 'sus' ? 'on' : ''}" data-act="gap-tab" data-v="sus">Sustainalytics (&lt; 100) <span class="cnt">${susList.length}</span></button>
-    <button role="tab" aria-selected="${sub === 'msci'}" class="${sub === 'msci' ? 'on' : ''}" data-act="gap-tab" data-v="msci">MSCI (&lt; 10 vs Peer) <span class="cnt">${msciList.length}</span></button>
+    <button role="tab" aria-selected="${sub === 'sus'}" class="${sub === 'sus' ? 'on' : ''}" data-act="gap-tab" data-v="sus">Sustainalytics (skor &lt; 100) <span class="cnt">${susList.length}</span></button>
+    <button role="tab" aria-selected="${sub === 'msci'}" class="${sub === 'msci' ? 'on' : ''}" data-act="gap-tab" data-v="msci">MSCI (skor &lt; 10) <span class="cnt">${msciList.length}</span></button>
   </div>`;
 
   const fillCls = sub === 'msci' ? 'aspect-fill-msci' : 'aspect-fill-sus';
   const dashCard = `<section class="card">
     <div class="card-head">
       <div>
-        <h2>Analisa Gap &amp; Progres Remediasi · ${sub === 'msci' ? 'MSCI (< 10 vs Peer)' : 'Sustainalytics (Raw Score < 100)'}</h2>
-        <div class="muted small">Klik <b>Edit Detail</b> pada baris indikator untuk mengubah kategori aspek, praktik, tindak lanjut, &amp; kendala</div>
+        <h2>Analisis Gap &amp; Progres Remediasi · ${sub === 'msci' ? 'MSCI (skor < 10)' : 'Sustainalytics (skor < 100)'}</h2>
+        <div class="muted small">Klik <b>Sunting</b> untuk mengubah aspek, kondisi, tindak lanjut, dan catatan</div>
       </div>
       <button type="button" class="info-pill" data-act="help" data-v="gap-4-aspect">ⓘ Arti 4 Aspek Gap</button>
     </div>
@@ -446,7 +419,7 @@ function renderSusTable(P, list) {
       <span class="small b" style="color:var(--navy)">${esc(g.action)}</span>
       <span>${progressCell(P, g.id)}</span>
       <span>${noteCell(P, g.id)}</span>
-      <span><button type="button" class="btn sm" data-act="open-ind-detail" data-v="${esc(g.id)}">Edit Detail</button></span>
+      <span><button type="button" class="btn sm" data-act="open-ind-detail" data-v="${esc(g.id)}">Sunting</button></span>
     </div>`;
   }).join('');
   return `<div class="scroll"><div class="tbl" style="min-width:1180px">
@@ -479,11 +452,11 @@ function renderMsciTable(P, list) {
       <span class="small b" style="color:var(--navy)">${esc(g.action)}</span>
       <span>${progressCell(P, g.id)}</span>
       <span>${noteCell(P, g.id)}</span>
-      <span><button type="button" class="btn sm" data-act="open-ind-detail" data-v="${esc(g.id)}">Edit Detail</button></span>
+      <span><button type="button" class="btn sm" data-act="open-ind-detail" data-v="${esc(g.id)}">Sunting</button></span>
     </div>`;
   }).join('');
   return `<div class="scroll"><div class="tbl" style="min-width:1180px">
-    <div class="thead ll-msci"><span>Aspek</span><span>Indikator &amp; Key Issue</span><span>Skor vs Peer</span><span>Temuan / Praktik Saat Ini</span><span>Prioritas Tindak Lanjut</span><span>Progres SR</span><span>Catatan &amp; Kendala</span><span>Aksi</span></div>
+    <div class="thead ll-msci"><span>Aspek</span><span>Indikator &amp; Key Issue</span><span>Skor</span><span>Temuan / Praktik Saat Ini</span><span>Prioritas Tindak Lanjut</span><span>Progres SR</span><span>Catatan &amp; Kendala</span><span>Aksi</span></div>
     ${rows}
   </div></div>`;
 }

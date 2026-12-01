@@ -1,5 +1,5 @@
 // Grafik tren SVG tanpa library. Satu fungsi untuk MSCI (skor IAS + pita huruf) dan Sustainalytics.
-import { LETTERS, THRESHOLDS } from './engine/msci.js';
+import { LETTERS, THRESHOLDS } from './engine/msci.js?v=2.4';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 

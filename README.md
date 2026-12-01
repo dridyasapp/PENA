@@ -1,6 +1,6 @@
 # ESG Rating Analyzer
 
-Aplikasi web untuk menganalisa laporan rating **Sustainalytics ESG Risk Rating** dan **MSCI ESG Rating**, membandingkannya antar tahun, memproyeksikan rating berikutnya dari Sustainability Report (SR) terbaru, lalu mengunduh laporan lengkap dalam Excel.
+Aplikasi web untuk menganalisis laporan rating **Sustainalytics ESG Risk Rating** dan **MSCI ESG Rating**, membandingkannya antar tahun, memproyeksikan rating berikutnya dari Sustainability Report (SR) terbaru, lalu mengunduh laporan lengkap dalam Excel.
 
 Versi ini **offline**: tanpa AI, tanpa server, dan tanpa build. Semua PDF diproses di browser dan tidak dikirim ke mana pun.
 
@@ -60,6 +60,20 @@ Repo public aman dipakai karena:
    - menyiapkan proyeksi tahun berikutnya begitu SR barunya diupload.
 
 **Tahun rating dan tahun data.** Tahun rating mengikuti tahun penilaian tahunan (full update), dan memakai data FY tahun sebelumnya. Contohnya, full update Sustainalytics 30 Des 2025 adalah rating 2025, yang memakai data FY2024 (SR 2024). Pembaruan setelahnya (risk event, data, atau metodologi) adalah pembaruan parsial, bukan penilaian tahunan baru. Aplikasi menampilkan apakah full update tahun berjalan sudah terbit. Bila belum, rating tahun berjalan diproyeksikan dari SR terbaru: rating 2026 dari SR 2025. Untuk MSCI, tahun data dibaca dari tabel emisi di laporan. Rating action 6 Jul 2026 masih memakai data FY2024, jadi aplikasi menandai bahwa rating MSCI belum mencerminkan SR 2025, lalu menampilkan indikasi dari SR 2025 per key issue.
+
+## Pembaruan parsial dan perbandingan laporan
+
+Setiap laporan PDF disimpan sebagai snapshot; laporan baru tidak menimpa laporan lama.
+
+- **Sustainalytics:** laporan dengan tanggal *full update* yang sama tetapi *last update* lebih baru dianggap **parsial**.
+- **MSCI:** laporan dengan *rating action* yang sama tetapi *last report update* lebih baru dianggap **parsial**. Kolom *prior* dan *last rating action* pada tabel drill-down ikut tersimpan sebagai snapshot.
+- Kartu **Riwayat Pembaruan** di tab Sustainalytics dan MSCI menampilkan linimasa (● penuh, ○ parsial) dan daftar perubahan antara dua laporan yang dipilih.
+- Setelah unggah, aplikasi menampilkan ringkasan, misalnya "Pembaruan parsial 23 Nov 2026 · 17 perubahan".
+- Excel memuat sheet **Log Perubahan** untuk semua pasangan laporan berurutan.
+
+## Sumber rekomendasi
+
+Rekomendasi dibuat tanpa AI, dari kamus aturan di `js/data/dictionary.js` dan `js/engine/msci-sub.js` (`SUB_ACTIONS`). Teks kondisi dan tindak lanjut dapat disunting di tab **Prioritas Aksi**; hasil suntingan dipakai juga di rincian tab MSCI/Sustainalytics dan di Excel.
 
 ## Dasar perhitungan
 
@@ -122,7 +136,7 @@ Jangan menyimpan PDF perusahaan di repo.
   - intensitas NOx dan SOx.
 
   Indikator lain tetap bisa disimulasikan manual.
-- **Kutipan existing practice** dicari dengan kata kunci, bukan dibaca dan dirangkum. Analisa yang lebih dalam direncanakan untuk versi dengan AI.
+- **Kutipan existing practice** dicari dengan kata kunci, bukan dibaca dan dirangkum. Analisis yang lebih dalam direncanakan untuk versi dengan AI.
 
 ## Struktur folder
 

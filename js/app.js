@@ -1,20 +1,22 @@
 // ESG Rating Analyzer — Navigasi Ringkas, Repositori Dokumen, Pop-Up Anti-Kedip & Prioritas Aksi Detail Editor.
 import * as pdfjsLib from '../vendor/pdfjs/pdf.min.mjs';
-import { extractPages, sha256 } from './pdf-text.js';
-import { analyzeDocument } from './parsers/detect.js';
-import { loadProject, saveProject, resetProject, exportProjectFile, importProjectFile, idbPut, idbGet } from './store.js';
-import { susModel, msciModel, recommendationFor, snapshotProjections, years, targetStatusSus, targetStatusMsci, msciRec, byDate } from './model.js';
-import { trendChart } from './charts.js';
-import { exportExcel } from './excel.js';
-import { scoreCategory } from './engine/sustainalytics.js';
-import { LETTERS, letterFromIas, minScoreOf, THRESHOLDS, letterIndex, iasPerPoint } from './engine/msci.js';
-import { SUS_MEI, MSCI_KI } from './data/dictionary.js';
-import { renderPriorityTab, buildSusLonglist, buildMsciLonglist, getTrack, setTrack, MSCI_SUB_CATALOG } from './longlist.js';
+import { extractPages, sha256 } from './pdf-text.js?v=2.4';
+import { analyzeDocument } from './parsers/detect.js?v=2.4';
+import { loadProject, saveProject, resetProject, exportProjectFile, importProjectFile, idbPut, idbGet } from './store.js?v=2.4';
+import { susModel, msciModel, recommendationFor, snapshotProjections, years, targetStatusSus, targetStatusMsci, msciRec, byDate } from './model.js?v=2.4';
+import { trendChart } from './charts.js?v=2.4';
+import { exportExcel } from './excel.js?v=2.4';
+import { scoreCategory } from './engine/sustainalytics.js?v=2.4';
+import { LETTERS, letterFromIas, minScoreOf, THRESHOLDS, letterIndex, iasPerPoint } from './engine/msci.js?v=2.4';
+import { SUS_MEI, MSCI_KI } from './data/dictionary.js?v=2.4';
+import { addSnapshots, listSnapshots, defaultPair, diffSnapshots, seedSnapshots, removeSnapshotsOfDoc } from './engine/snapshots.js?v=2.4';
+import { renderPriorityTab, buildSusLonglist, buildMsciLonglist, getTrack, setTrack, MSCI_SUB_CATALOG } from './longlist.js?v=2.4';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdfjs/pdf.worker.min.mjs', import.meta.url).href;
 
 let P = loadProject();
 if (!P.actionTracker) P.actionTracker = {};
+if (seedSnapshots(P)) saveProject(P);
 
 const ui = {
   route: 'dashboard',
@@ -32,7 +34,9 @@ const ui = {
   busy: false,
   srTexts: {},
   web: null,
-  toast: null
+  toast: null,
+  cmp: { sustainalytics: null, msci: null },
+  uploadNotes: []
 };
 const app = document.getElementById('app');
 
@@ -46,9 +50,11 @@ const HELP_TOPICS = {
     title: 'ESG Risk Score (Sustainalytics)',
     body: `<p>Mengukur besarnya risiko ESG perusahaan yang belum terkelola. <b>Semakin rendah angkanya, semakin baik.</b></p>
            <div class="sym-list">
-             <div class="sym-item"><span class="sym-badge" style="color:#059669">0–20</span><div><b>Low Risk:</b> Risiko minimal &amp; pengelolaan sangat kuat.</div></div>
-             <div class="sym-item"><span class="sym-badge" style="color:#D97706">20–30</span><div><b>Medium Risk:</b> Risiko moderat (posisi umum industri energi).</div></div>
-             <div class="sym-item"><span class="sym-badge" style="color:#DC2626">30+</span><div><b>High / Severe:</b> Paparan risiko tinggi yang perlu mitigasi segera.</div></div>
+             <div class="sym-item"><span class="sym-badge" style="color:#047857">0–10</span><div><b>Negligible:</b> Risiko sangat kecil.</div></div>
+             <div class="sym-item"><span class="sym-badge" style="color:#059669">10–20</span><div><b>Low:</b> Risiko rendah, pengelolaan kuat.</div></div>
+             <div class="sym-item"><span class="sym-badge" style="color:#D97706">20–30</span><div><b>Medium:</b> Risiko moderat.</div></div>
+             <div class="sym-item"><span class="sym-badge" style="color:#DC2626">30–40</span><div><b>High:</b> Paparan tinggi, perlu mitigasi segera.</div></div>
+             <div class="sym-item"><span class="sym-badge" style="color:#991B1B">40+</span><div><b>Severe:</b> Risiko sangat tinggi.</div></div>
            </div>`
   },
   'sus-proj': {
@@ -101,6 +107,19 @@ const HELP_TOPICS = {
   'msci-reconcile': {
     title: 'Sinkronisasi Skor IAS vs Huruf',
     body: `<p>Mengecek kesesuaian huruf rating di laporan dengan rumus metodologi MSCI (Exhibit 2, buffer ±0,1). Status <i>Ada selisih update</i> muncul jika WAKIS terbaru sudah bergeser melampaui batas huruf lama.</p>`
+  },
+  'msci-subscore': {
+    title: 'Skor Sub-Indikator MSCI',
+    body: `<p><b>Skor 0–10</b> per praktik atau kinerja, diambil dari tabel <i>ESG Rating drill down</i>. Panah menunjukkan perubahan sejak rating action terakhir.</p>
+           <p><b>Angka merah</b> adalah deduksi tata kelola (Board, Pay, Ownership, Accounting, Business Ethics). Makin mendekati 0, makin baik.</p>`
+  },
+  'snapshot': {
+    title: 'Pembaruan Penuh vs Parsial',
+    body: `<div class="sym-list">
+      <div class="sym-item"><span class="sym-badge">●</span><div><b>Penuh:</b> rating action MSCI baru atau full update Sustainalytics baru.</div></div>
+      <div class="sym-item"><span class="sym-badge">○</span><div><b>Parsial:</b> laporan dengan tanggal update lebih baru, tetapi rating action/full update sama.</div></div>
+    </div>
+    <p>Setiap laporan disimpan sebagai snapshot. Pilih dua snapshot untuk melihat apa saja yang berubah.</p>`
   },
   'simbol-grafik': {
     title: 'Arti Simbol Grafik Tren',
@@ -166,11 +185,11 @@ function hidePopover() {
   activeHelpKey = null;
 }
 
-function toast(msg) {
+function toast(msg, ms = 4500) {
   ui.toast = msg;
   render();
   clearTimeout(toast.t);
-  toast.t = setTimeout(() => { ui.toast = null; render(); }, 4500);
+  toast.t = setTimeout(() => { ui.toast = null; render(); }, ms);
 }
 
 async function forceAppUpdate() {
@@ -197,7 +216,7 @@ function header() {
       <div><div class="brand-name">ESG Rating Analyzer</div><div class="muted small">${esc(P.settings.company)}</div></div></div>
     <nav class="nav" aria-label="Menu utama">${nav.map(([r, l]) => `<a href="#/${r}" class="${ui.route === r ? 'on' : ''}">${l}</a>`).join('')}</nav>
     <div class="actions">
-      <button class="btn update-btn" data-act="force-update" title="Muat ulang versi terbaru dari GitHub tanpa cache">${icon('refresh')}Update App</button>
+      <button class="btn update-btn" data-act="force-update" title="Muat ulang versi terbaru dari GitHub tanpa cache">${icon('refresh')}Muat Ulang</button>
       <button class="btn" data-act="export-project">Ekspor Proyek</button>
       <button class="btn primary" data-act="excel">${icon('download')}Unduh Excel</button>
     </div>
@@ -239,7 +258,7 @@ function render(preserveFocus = false) {
 function viewDashboard() {
   const tabs = [['sus', 'Sustainalytics'], ['msci', 'MSCI'], ['gap', 'Prioritas Aksi']];
   const body = ui.tab === 'msci' ? tabMsci() : ui.tab === 'gap' ? renderPriorityTab(P, ui) : tabSus();
-  return latestStrip() + `<nav class="tabs" aria-label="Tab analisa">${tabs.map(([k, l]) => `<button class="tab ${ui.tab === k ? 'on' : ''}" data-act="tab" data-v="${k}">${l}</button>`).join('')}</nav>${body}`;
+  return latestStrip() + `<nav class="tabs" aria-label="Tab analisis">${tabs.map(([k, l]) => `<button class="tab ${ui.tab === k ? 'on' : ''}" data-act="tab" data-v="${k}">${l}</button>`).join('')}</nav>${body}`;
 }
 
 function emptyState(title, text) {
@@ -324,11 +343,11 @@ function tabSus() {
     </div>`;
 
   const warn = s.latest && s.latest.warnings && s.latest.warnings.length ? `<div class="warn-note">${s.latest.warnings.map(esc).join('<br>')}</div>` : '';
-  return statusBar + warn + `<div class="row"><section class="card chart-card"><div class="card-head"><div><h2>Tren ESG Risk Score</h2><div class="muted small">Semakin rendah semakin baik</div></div>${legend('#6D28D9')}</div>${chart}</section><aside class="stats">${cards}</aside></div>` + (s.latest ? meiTable(s) : '');
+  return statusBar + warn + `<div class="row"><section class="card chart-card"><div class="card-head"><div><h2>Tren ESG Risk Score</h2><div class="muted small">Semakin rendah semakin baik</div></div>${legend('#6D28D9')}</div>${chart}</section><aside class="stats">${cards}</aside></div>` + compareCard('sustainalytics') + (s.latest ? meiTable(s) : '');
 }
 
 function legend(color) {
-  return `<div class="legend"><span><i class="ln" style="background:${color}"></i>Aktual</span><span><i class="ring" style="border-color:${color}"></i>Proyeksi</span><span><i class="dash"></i>Target</span><span><i class="dia"></i>Insiden</span>${helpBtn('simbol-grafik', '?')}</div>`;
+  return `<div class="legend"><span><i class="ln" style="background:${color}"></i>Aktual</span><span><i class="ring" style="border-color:${color}"></i>Proyeksi</span><span><i class="dash"></i>Target</span><span><i class="dia"></i>Insiden</span>${helpBtn('simbol-grafik')}</div>`;
 }
 
 function meiTable(s) {
@@ -367,7 +386,8 @@ function meiDetail(m, s) {
   const rows = shownInds.map((i) => {
     const rawPct = Math.min(100, Math.max(0, i.raw || 0));
     const tier = rawPct >= 75 ? ['high', 'Optimal'] : rawPct >= 40 ? ['mid', 'Cukup'] : ['low', 'Rendah'];
-    const actionTxt = i.signal ? i.signal.text : recommendationFor(i);
+    const tr = getTrack(P, `sus::${i.code || i.name}::${m.name}`);
+    const actionTxt = tr.action != null ? tr.action : i.signal ? i.signal.text : recommendationFor(i);
     return `<div class="irow">
       <span class="b">${esc(i.name)}</span>
       <div class="score-cell">
@@ -394,8 +414,8 @@ function meiDetail(m, s) {
       <div><b>Fokus:</b> ${esc(SUS_MEI[m.name] || m.definition || m.name)} <span class="muted small">· Unmanaged: <b>${fmtNum(m.unmanaged)}</b> (MRF ${fmtNum((m.mrf ?? 1) * 100, 0)}%)</span></div>
       ${filterControls}
     </div>
-    <div class="scroll"><div class="itbl"><div class="ihead"><span>Indikator</span><span>Skor ${helpBtn('skor-indikator')}</span><span>Bobot</span><span>Temuan Penilai</span><span>Status SR / Aksi Prioritas</span><span>Proyeksi</span><span>Dampak</span><span>Simulasi</span></div>${rows || '<div class="muted small pad">Semua indikator sudah optimal.</div>'}</div></div>
-    ${top.length ? `<div class="recs"><div class="k">Aksi Tercepat</div><ul>${top.map((i) => `<li><b>${esc(i.name)}:</b> ${esc(recommendationFor(i))}</li>`).join('')}</ul></div>` : ''}
+    <div class="scroll"><div class="itbl"><div class="ihead"><span>Indikator</span><span>Skor ${helpBtn('skor-indikator')}</span><span>Bobot</span><span>Temuan Penilai</span><span>Tindak Lanjut</span><span>Proyeksi</span><span>Dampak</span><span>Simulasi</span></div>${rows || '<div class="muted small pad">Semua indikator sudah optimal.</div>'}</div></div>
+    ${top.length ? `<div class="recs"><div class="k">Aksi Tercepat</div><ul>${top.map((i) => { const tr = getTrack(P, `sus::${i.code || i.name}::${m.name}`); return `<li><b>${esc(i.name)}:</b> ${esc(tr.action != null ? tr.action : recommendationFor(i))}</li>`; }).join('')}</ul></div>` : ''}
   </div>`;
 }
 
@@ -535,6 +555,7 @@ function tabMsci() {
 
   return statusBar
     + `<div class="row"><section class="card chart-card"><div class="card-head"><div><h2>Tren MSCI ESG Rating</h2><div class="muted small">Posisi Industry-Adjusted Score (0–10)</div></div>${legend('#1D4ED8')}</div>${chart}</section><aside class="stats">${cards}</aside></div>`
+    + compareCard('msci')
     + `<section class="card"><div class="card-head"><div><h2>Breakdown Key Issue MSCI</h2><div class="muted small">Klik nama isu untuk rincian sub-indikator, perbandingan industri, &amp; simulasi</div></div>${msciFilterCtrl}</div>
       ${kis.length ? `<div class="scroll"><div class="tbl" style="min-width:960px"><div class="thead ki" style="${grid}"><span>Key Issue</span><span>Bobot</span>${acts.map((a) => `<span>${fmtMonth(a.date)}</span>`).join('')}${U ? `<span>Terkini</span>` : ''}<span>vs Sebelumnya</span>${U ? '<span>Sejak Action</span>' : ''}<span>Simulasi</span></div>${kiRows}</div></div>` : '<p class="muted">Key issue belum tersedia.</p>'}
     </section>`
@@ -545,6 +566,40 @@ function tabMsci() {
     + `${hist.length ? `<details class="fold-card"><summary>Riwayat Rating Action (${hist.length})</summary><div class="fold-body"><div class="tbl"><div class="thead hist"><span>Tanggal</span><span>Huruf</span><span>WAKIS</span><span>Keterangan</span></div>${hist.map((h) => `<div class="trow hist"><span>${fmtDate(h.date)}</span><span class="b">${esc(h.letter || '–')}</span><span class="num">${fmtNum(h.wakis)}</span><span class="m small">${esc(h.text)}</span></div>`).join('')}</div></div></details>` : ''}`;
 }
 
+// ---------------------------------------------------------------- snapshot & perbandingan laporan
+const AREA_ORDER = ['Rating', 'Skor', 'Key Issue', 'Sub-indikator', 'Deduksi', 'Metrik Tata Kelola', 'MEI', 'Indikator', 'Insiden', 'Kontroversi'];
+function fmtVal(v) { return v == null ? '–' : typeof v === 'number' ? fmtNum(v, Number.isInteger(Math.round(v * 1000) / 100) ? 1 : 2) : esc(v); }
+
+function compareCard(prov) {
+  const list = listSnapshots(P, prov);
+  if (!list.length) return '';
+  const [dA, dB] = defaultPair(P, prov);
+  const sel = ui.cmp[prov] || { a: dA ? dA.id : null, b: dB ? dB.id : null };
+  const A = list.find((x) => x.id === sel.a) || dA, B = list.find((x) => x.id === sel.b) || dB;
+  const color = prov === 'msci' ? '#1D4ED8' : '#6D28D9';
+  const label = (x) => prov === 'msci' ? (x.letter ? `${x.letter} · WAKIS ${fmtNum(x.wakis)}` : `WAKIS ${fmtNum(x.wakis)}`) : `${fmtNum(x.score)} ${x.category || ''}`;
+  const dots = list.map((x) => `<button type="button" class="snap-dot ${x.kind} ${B && x.id === B.id ? 'is-b' : ''} ${A && x.id === A.id ? 'is-a' : ''}" data-act="snap-pick" data-v="${esc(prov + '|' + x.id)}" title="${esc(fmtDate(x.date))}">
+      <i style="border-color:${color};${x.kind === 'full' ? `background:${color}` : ''}"></i><span class="d">${esc(fmtMonth(x.date))}</span><span class="v">${esc(label(x))}</span></button>`).join('<span class="snap-line"></span>');
+  const opts = (cur) => list.map((x) => `<option value="${esc(x.id)}" ${cur && cur.id === x.id ? 'selected' : ''}>${esc(fmtDate(x.date))} · ${x.kind === 'full' ? 'Penuh' : 'Parsial'}</option>`).join('');
+  let body;
+  if (!A || !B || A.id === B.id) body = '<p class="muted small">Perbandingan muncul setelah ada dua laporan atau lebih.</p>';
+  else {
+    const [x, y] = A.date <= B.date ? [A, B] : [B, A];
+    const rows = diffSnapshots(x, y).sort((p, q) => AREA_ORDER.indexOf(p.area) - AREA_ORDER.indexOf(q.area) || Math.abs(q.delta || 0) - Math.abs(p.delta || 0));
+    const better = rows.filter((r) => r.dir === 'better').length, worse = rows.filter((r) => r.dir === 'worse').length;
+    const showAll = ui.cmpAll === prov;
+    const shown = showAll ? rows : rows.slice(0, 12);
+    body = rows.length ? `<div class="cmp-sum"><span class="pill neutral">${rows.length} perubahan</span><span class="pill ok">${better} membaik</span><span class="pill warn">${worse} memburuk</span></div>
+      <div class="scroll"><div class="tbl" style="min-width:760px"><div class="thead cmp"><span>Area</span><span>Item</span><span>${esc(fmtDate(x.date))}</span><span>${esc(fmtDate(y.date))}</span><span>Perubahan</span></div>
+      ${shown.map((r) => `<div class="trow cmp"><span class="small muted">${esc(r.area)}</span><span><span class="b">${esc(r.item)}</span>${r.group && r.group !== r.item ? `<div class="muted small">${esc(r.group)}</div>` : ''}</span><span class="num">${fmtVal(r.from)}</span><span class="num b">${fmtVal(r.to)}</span><span>${r.dir === 'info' ? '<span class="lbl na">Berubah</span>' : `<span class="lbl ${r.dir === 'better' ? 'up' : 'down'}">${r.dir === 'better' ? '▲ Membaik' : '▼ Memburuk'}${r.delta != null ? ' ' + signed(r.delta, Number.isInteger(Math.round(r.delta * 1000) / 100) ? 1 : 2) : ''}</span>`}</span></div>`).join('')}
+      </div></div>${rows.length > 12 ? `<button type="button" class="linkbtn small" data-act="cmp-all" data-v="${prov}">${showAll ? 'Ringkas' : `Tampilkan semua (${rows.length})`}</button>` : ''}`
+      : '<p class="muted small">Tidak ada perubahan di antara dua laporan ini.</p>';
+  }
+  return `<section class="card"><div class="card-head"><div><h2>Riwayat Pembaruan ${helpBtn('snapshot')}</h2><div class="muted small">${list.length} laporan · ● penuh ○ parsial</div></div>
+      ${list.length < 2 ? '' : `<div class="cmp-pick"><label>Dari <select data-bind="cmp-a" data-key="${prov}">${opts(A)}</select></label><label>Ke <select data-bind="cmp-b" data-key="${prov}">${opts(B)}</select></label></div>`}</div>
+    <div class="snap-line-wrap">${dots}</div>${body}</section>`;
+}
+
 function msciDetail(k, L, base) {
   const m2 = msciModel(P);
   const min = base.min ?? L.min, max = base.max ?? L.max;
@@ -553,53 +608,49 @@ function msciDetail(k, L, base) {
   const baseKiName = k.name.replace(/ Pillar$/, '');
 
   const extractedSubs = k.subIndicators || [];
-  const catalogSubs = MSCI_SUB_CATALOG.filter((c) => c.keyIssue.toLowerCase() === baseKiName.toLowerCase());
+  const hasDed = extractedSubs.some((s) => s.level === 'deduction');
+  const ll = new Map(buildMsciLonglist(P).map((x) => [x.id, x]));
   const subRows = [];
-  const used = new Set();
-
   for (const s of extractedSubs) {
-    used.add(s.name.toLowerCase());
-    const cat = catalogSubs.find((c) => c.name.toLowerCase() === s.name.toLowerCase());
+    if (/^theme/.test(s.level || '') && hasDed) continue;
+    if (s.deduction != null && s.deduction >= 0) continue;
+    const item = ll.get(`msci-sub::${s.keyIssue}::${s.name}`);
+    const full = s.score != null && s.score >= 10;
     subRows.push({
       name: s.name,
-      aspect: cat ? cat.aspect : 'Evaluasi',
-      score: s.score,
-      peer: s.industryAvg,
-      deduction: s.deduction,
-      note: s.note || (s.flag ? `Status: ${s.flag}` : ''),
-      action: cat ? cat.action : msciRec(k.name)
+      group: s.theme || ({ practice: 'Praktik', performance: 'Kinerja', theme: 'Tema', themeDeduction: 'Tema' }[s.level] || ''),
+      score: s.score, delta: s.delta, weight: s.weight, deduction: s.deduction,
+      note: item ? item.practice : (s.note || ''),
+      action: full ? '' : item ? item.action : msciRec(k.name),
+      edited: item && item.edited
     });
   }
-  for (const c of catalogSubs) {
-    if (used.has(c.name.toLowerCase())) continue;
-    const matchedNote = (k.notes || []).find((n) => c.name.toLowerCase().split(' ').some((w) => w.length > 4 && n.toLowerCase().includes(w)));
-    subRows.push({
-      name: c.name,
-      aspect: c.aspect,
-      score: null,
-      peer: k.industryAvg,
-      deduction: null,
-      note: matchedNote || '',
-      action: c.action
-    });
+  if (!extractedSubs.length) {
+    for (const c of MSCI_SUB_CATALOG.filter((x) => x.keyIssue.toLowerCase() === baseKiName.toLowerCase())) {
+      const item = ll.get(`msci-sub::${baseKiName}::${c.name}`);
+      subRows.push({ name: c.name, group: 'Katalog', score: null, delta: null, weight: null, deduction: null, note: item ? item.practice : '', action: item ? item.action : c.action, edited: item && item.edited });
+    }
   }
+  subRows.sort((x, y) => (x.deduction ?? x.score ?? 99) - (y.deduction ?? y.score ?? 99));
 
+  const cols = 'grid-template-columns:1.6fr .7fr .8fr 1.6fr 2fr';
   const subTableHtml = subRows.length ? `
     <div class="scroll"><div class="itbl" style="min-width:920px">
-      <div class="ihead" style="grid-template-columns:1.5fr .85fr .9fr 1.8fr 2fr"><span>Sub-Indikator MSCI</span><span>Aspek</span><span>Skor / Peer</span><span>Catatan Penilai</span><span>Tindak Lanjut</span></div>
+      <div class="ihead" style="${cols}"><span>Sub-Indikator</span><span>Kelompok</span><span>Skor ${helpBtn('msci-subscore')}</span><span>Kondisi</span><span>Tindak Lanjut</span></div>
       ${subRows.map((sr) => {
         const valTxt = sr.deduction != null
-          ? `<span class="bad b">${sr.deduction.toFixed(2)} pt</span>`
-          : (sr.score != null ? `<b>${fmtNum(sr.score)}</b>${sr.peer != null ? ` <span class="muted small">(Peer ${fmtNum(sr.peer)})</span>` : ''}` : (sr.peer != null ? `<span class="muted small">Peer: ${fmtNum(sr.peer)}</span>` : '<span class="muted small">Komponen</span>'));
-        return `<div class="irow" style="grid-template-columns:1.5fr .85fr .9fr 1.8fr 2fr">
+          ? `<span class="bad b">${sr.deduction.toFixed(2)}</span>`
+          : sr.score != null ? `<b>${fmtNum(sr.score)}</b>${sr.delta ? ` <span class="small ${sr.delta > 0 ? 'good' : 'bad'}">${sr.delta > 0 ? '▲' : '▼'} ${Math.abs(sr.delta).toFixed(1)}</span>` : ''}${sr.weight != null ? `<div class="muted small">bobot ${fmtNum(sr.weight)}%</div>` : ''}` : '<span class="muted small">–</span>';
+        return `<div class="irow" style="${cols}">
           <span class="b">${esc(sr.name)}</span>
-          <span class="small muted">${esc(sr.aspect)}</span>
+          <span class="small muted">${esc(sr.group)}</span>
           <span class="num small">${valTxt}</span>
           <span class="m small">${esc(sr.note || '–')}</span>
-          <span class="small" style="color:var(--navy)">${esc(sr.action)}</span>
+          <span class="small" style="color:var(--navy)">${sr.action ? esc(sr.action) + (sr.edited ? ' <span class="pill neutral">Disunting</span>' : '') : '<span class="good">Sudah optimal</span>'}</span>
         </div>`;
       }).join('')}
-    </div></div>` : '';
+    </div></div>
+    <div class="muted small" style="margin-top:6px">Kondisi dan tindak lanjut dapat disunting di tab Prioritas Aksi.</div>` : '';
 
   return `<div class="detail">
     <div class="tactical-strip">
@@ -680,6 +731,8 @@ function deleteDoc(hash) {
   const provName = { sustainalytics: 'Sustainalytics', msci: 'MSCI' }[d.provider];
   const stillHas = Object.entries(P.docs).some(([h, x]) => h !== hash && docInfo(x).provider === d.provider);
   P.events = P.events.filter((e) => !(e.docHash === hash || (!e.docHash && provName && e.provider === provName && /^Laporan /.test(e.source || '') && !stillHas)));
+  removeSnapshotsOfDoc(P, hash);
+  ui.cmp = { sustainalytics: null, msci: null };
   delete P.docs[hash];
   return removed;
 }
@@ -819,6 +872,7 @@ async function handleFiles(files) {
   ui.busy = true;
   const list = [...files].filter((f) => /pdf$/i.test(f.type) || /\.pdf$/i.test(f.name));
   ui.batch = list.map((f) => ({ name: f.name, status: 'Menunggu', state: 'wait' }));
+  ui.uploadNotes = [];
   render();
   const seen = new Set();
   for (let i = 0; i < list.length; i++) {
@@ -833,6 +887,7 @@ async function handleFiles(files) {
       const pages = await extractPages(doc, (d, t) => { if (d % 10 === 0 || d === t) { b.status = `Halaman ${d}/${t}`; render(); } });
       const r = analyzeDocument(pages);
       await commit(r, pages, f.name, hash, b);
+      if (/^(Halaman|Membaca)/.test(b.status)) b.status = 'Selesai dibaca';
       doc.destroy();
     } catch (e) {
       console.error(e);
@@ -843,6 +898,22 @@ async function handleFiles(files) {
   persist();
   ui.busy = false;
   render();
+  if (ui.uploadNotes.length) toast(ui.uploadNotes.join(' | '), 9000);
+}
+
+// Simpan laporan sebagai snapshot dan catat ringkasan perubahan terhadap laporan sebelumnya.
+function noteSnapshot(r, name, hash, b) {
+  const res = addSnapshots(P, r, { name, hash });
+  if (!res) return;
+  const prov = r.type;
+  const list = listSnapshots(P, prov);
+  const i = list.indexOf(res.snap);
+  const prev = i > 0 ? list[i - 1] : null;
+  const n = prev ? diffSnapshots(prev, res.snap).length : 0;
+  const kind = res.snap.kind === 'partial' ? 'Pembaruan parsial' : 'Pembaruan penuh';
+  b.status += ` · ${kind} ${fmtDate(res.snap.date)}${prev ? `: ${n} perubahan` : ''}`;
+  if (res.added) ui.uploadNotes.push(`${prov === 'msci' ? 'MSCI' : 'Sustainalytics'} · ${kind} ${fmtDate(res.snap.date)}${prev ? ` · ${n} perubahan vs ${fmtDate(prev.date)}` : ''}`);
+  ui.cmp[prov] = null;
 }
 
 async function commit(r, pages, name, hash, b) {
@@ -850,8 +921,10 @@ async function commit(r, pages, name, hash, b) {
   b.notes = [];
   if (r.type === 'sustainalytics') {
     const y = r.editionYear;
-    if (P.sus[y] && !P.sus[y].summaryOnly && !confirm(`Data Sustainalytics ${y} sudah ada. Ganti?`)) { Object.assign(b, { status: 'Dibatalkan', state: 'dup', label: 'Sustainalytics' }); return; }
-    P.sus[y] = Object.assign({}, r, { source: `Laporan PDF (${name})` });
+    // Laporan lama tetap disimpan sebagai snapshot, tetapi tidak menggantikan data edisi yang lebih baru.
+    const cur = P.sus[y];
+    const isOlder = cur && !cur.summaryOnly && cur.lastUpdate && r.lastUpdate && cur.lastUpdate > r.lastUpdate;
+    if (!isOlder) P.sus[y] = Object.assign({}, r, { source: `Laporan PDF (${name})` });
     for (const h of r.history || []) {
       if (h.year !== y && (!P.sus[h.year] || P.sus[h.year].summaryOnly)) P.sus[h.year] = { editionYear: h.year, score: h.score, category: scoreCategory(h.score), exposure: { score: h.exposure }, management: { score: h.management }, summaryOnly: true, dataFY: r.dataFY != null ? r.dataFY - (y - h.year) : null, source: `Ringkasan ${y}` };
     }
@@ -859,7 +932,8 @@ async function commit(r, pages, name, hash, b) {
       if (['Significant', 'High', 'Severe'].includes(ev.category) && !P.events.some((e) => e.text.includes(ev.name) && +e.year === y)) P.events.push({ id: crypto.randomUUID(), year: y, provider: 'Sustainalytics', text: `${ev.name}: ${ev.category}`, source: 'Laporan Sustainalytics', docHash: hash });
     }
     Object.assign(doc, { label: `Sustainalytics ${y}`, year: y, provider: 'sustainalytics', updateDate: r.lastUpdate, ratingDate: r.fullUpdate });
-    Object.assign(b, { label: `Sustainalytics ${y}`, yearText: `FY${r.dataFY}`, status: `Terbaca (${r.meis.length} MEI)`, state: 'ok' });
+    Object.assign(b, { label: `Sustainalytics ${y}`, yearText: `FY${r.dataFY ?? '–'}`, status: `Terbaca (${r.meis.length} MEI)`, state: 'ok' });
+    noteSnapshot(r, name, hash, b);
   } else if (r.type === 'msci') {
     const src = `Laporan PDF (${name})`;
     const upd = r.updateDate || r.ratingDate;
@@ -880,8 +954,9 @@ async function commit(r, pages, name, hash, b) {
       const text = `Kontroversi ${c.assessment}: ${c.headline}`;
       if (!P.events.some((e) => e.provider === 'MSCI' && e.text === text)) P.events.push({ id: crypto.randomUUID(), year: c.year, provider: 'MSCI', text, source: 'Laporan MSCI', docHash: hash });
     }
-    Object.assign(doc, { label: `MSCI · update ${upd || '-'}`, year: r.year, provider: 'msci', updateDate: r.updateDate, ratingDate: r.ratingDate });
-    Object.assign(b, { label: `MSCI ESG Ratings`, yearText: r.last ? `${r.last.letter || '?'}` : '', status: `Terbaca (${(r.subIndicators || []).length} sub-indikator)`, state: 'ok' });
+    Object.assign(doc, { label: `MSCI · update ${upd ? fmtDate(upd) : '–'}`, year: r.year, provider: 'msci', updateDate: r.updateDate, ratingDate: r.ratingDate, lastDataUpdate: r.lastDataUpdate || null });
+    Object.assign(b, { label: `MSCI ESG Ratings`, yearText: r.last && r.last.letter ? r.last.letter : '–', status: `Terbaca (${(r.subIndicators || []).length} sub-indikator)`, state: 'ok' });
+    noteSnapshot(r, name, hash, b);
   } else if (r.type === 'sr') {
     const y = r.year;
     if (!y) throw new Error('Tahun SR tidak terbaca');
@@ -946,6 +1021,15 @@ document.addEventListener('click', async (e) => {
   else if (act === 'sus-filter') { ui.susFilter = v; render(); }
   else if (act === 'msci-filter') { ui.msciFilter = v; render(); }
   else if (act === 'open-sus') { ui.openSus = ui.openSus === v ? null : v; render(); }
+  else if (act === 'snap-pick') {
+    // Klik titik: jadikan laporan itu pembanding "Ke", dan laporan sebelumnya sebagai "Dari".
+    const [prov, id] = v.split('|');
+    const list = listSnapshots(P, prov);
+    const i = list.findIndex((x) => x.id === id);
+    ui.cmp[prov] = { a: (list[i - 1] || list[i]).id, b: id };
+    render();
+  }
+  else if (act === 'cmp-all') { ui.cmpAll = ui.cmpAll === v ? null : v; render(); }
   else if (act === 'open-msci') { ui.openMsci = ui.openMsci === v ? null : v; render(); }
   else if (act === 'excel') {
     try {
@@ -1008,11 +1092,19 @@ document.addEventListener('change', async (e) => {
   const t = e.target;
   if (t.id === 'file') { handleFiles(t.files); t.value = ''; return; }
   if (t.id === 'import') {
-    try { P = await importProjectFile(t.files[0]); saveProject(P); await loadTexts(); toast('Proyek dimuat.'); render(); } catch (err) { toast(err.message); }
+    try { P = await importProjectFile(t.files[0]); if (!P.actionTracker) P.actionTracker = {}; seedSnapshots(P); saveProject(P); await loadTexts(); toast('Proyek dimuat.'); render(); } catch (err) { toast(err.message); }
     return;
   }
   const b = t.dataset.bind;
   if (!b) return;
+  if (b === 'cmp-a' || b === 'cmp-b') {
+    const prov = t.dataset.key;
+    const [dA, dB] = defaultPair(P, prov);
+    const cur = ui.cmp[prov] || { a: dA ? dA.id : null, b: dB ? dB.id : null };
+    cur[b === 'cmp-a' ? 'a' : 'b'] = t.value;
+    ui.cmp[prov] = cur; render();
+    return;
+  }
   if (b === 'track-status') {
     setTrack(P, t.dataset.key, { status: t.value });
     persist(); render();

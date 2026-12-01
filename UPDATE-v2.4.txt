@@ -1,0 +1,30 @@
+PENA – Pembaruan v2.4
+=====================
+
+Cara pasang: salin isi folder PENA-main ke repo (timpa file lama), lalu commit & push.
+Hanya file yang berubah yang ada di zip ini. File lain tidak perlu disentuh.
+
+Perbaikan
+- MSCI: huruf rating, IAS, min/max, dan WAKIS kembali terbaca (regex rusak di parsers/msci.js).
+- MSCI: sub-indikator dibaca ulang dari tabel drill-down. Hasilnya bersih (tanpa nama orang,
+  header tabel, atau "Weeiigghted"), lengkap dengan bobot dan skor tiga periode.
+- MSCI: deduksi tata kelola per tema (Board, Pay, Ownership & Control, Business Ethics), praktik
+  perusahaan vs praktik terbaik, dan lampiran "Key Metric & Score Changes".
+- Sisa huruf ganda pada teks MSCI dibersihkan (mis. "chhaannggede", "Addedd").
+- Katalog MSCI_SUB_CATALOG hanya ada di data/dictionary.js (penyebab error "Importing binding name").
+- Semua import modul diberi ?v=2.4 agar browser tidak memakai file lama dari cache.
+- Istilah diseragamkan: "Analisis", "Muat Ulang", "Sunting"; kategori risiko Sustainalytics
+  dilengkapi Negligible dan Severe; label "Periode ?" dan status "Halaman x/y" yang tertinggal diperbaiki.
+
+Fitur baru
+- Snapshot laporan: setiap PDF disimpan, tidak menimpa laporan lain. Klasifikasi otomatis
+  pembaruan penuh vs parsial (lihat README).
+- Kartu "Riwayat Pembaruan" di tab Sustainalytics dan MSCI: linimasa + perbandingan dua laporan.
+- Notifikasi setelah unggah: "Pembaruan parsial <tanggal> · N perubahan".
+- Excel: sheet baru "Log Perubahan".
+- Rekomendasi khusus per sub-indikator MSCI (engine/msci-sub.js, SUB_ACTIONS).
+- Suntingan di Prioritas Aksi kini ikut tampil di rincian tab MSCI/Sustainalytics dan Excel.
+
+Catatan
+- Data proyek lama otomatis dibentuk menjadi snapshot saat aplikasi dibuka pertama kali.
+  Untuk hasil sub-indikator yang bersih, hapus lalu unggah ulang PDF MSCI.

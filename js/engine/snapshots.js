@@ -1,0 +1,197 @@
+// js/engine/snapshots.js — Snapshot laporan rating: klasifikasi pembaruan penuh/parsial dan perbandingan dua laporan.
+//
+// Setiap laporan yang diunggah disimpan sebagai snapshot di P.snapshots (tidak menimpa laporan lain).
+//   Sustainalytics: base = tanggal full update. Tanggal "last update" lebih baru dengan base sama = parsial.
+//   MSCI:           base = tanggal rating action. Tanggal "last report update" lebih baru dengan base sama = parsial.
+// Laporan MSCI memuat tiga kolom drill-down (prior action, last action, last update), sehingga snapshot
+// rating action ikut terbentuk dari kolom tabel bila PDF aslinya tidak diunggah.
+
+const round = (x, d = 2) => (x == null || isNaN(x) ? null : +(+x).toFixed(d));
+
+function compactSus(r) {
+  return {
+    score: r.score, category: r.category,
+    exposure: r.exposure ? r.exposure.score : null,
+    management: r.management ? r.management.score : null,
+    dataFY: r.dataFY ?? null,
+    meis: (r.meis || []).map((m) => ({
+      name: m.name, exposure: m.exposure, management: m.management, unmanaged: m.unmanaged,
+      indicators: (m.indicators || []).map((i) => ({ code: i.code || '', name: i.name, raw: i.raw, weight: i.weight })),
+      events: (m.riskEvents || []).filter((e) => e.category && e.category !== 'None').map((e) => ({ name: e.name, category: e.category }))
+    }))
+  };
+}
+
+function compactMsci(col, r, withSubsIdx) {
+  return {
+    letter: col.letter ?? null, ias: col.ias ?? null, wakis: col.wakis ?? null, min: col.min ?? null, max: col.max ?? null,
+    keyIssues: (col.keyIssues || []).map((k) => ({ name: k.name, score: k.score, weight: k.weight ?? null })),
+    subs: (col.subIndicators || []).map((s) => ({ keyIssue: s.keyIssue, theme: s.theme || null, name: s.name, score: s.score ?? null, deduction: s.deduction ?? null })),
+    controversies: withSubsIdx ? (r.controversies || []).map((c) => ({ headline: c.headline, assessment: c.assessment })) : null,
+    metricChanges: withSubsIdx ? (r.metricChanges || []) : null,
+    dataFY: withSubsIdx ? (r.dataFY ?? null) : null
+  };
+}
+
+/** Tetapkan jenis (penuh/parsial) ulang untuk semua snapshot satu lembaga. */
+function reclassify(P, provider) {
+  const list = P.snapshots.filter((s) => s.provider === provider).sort((a, b) => a.date.localeCompare(b.date));
+  const seenBase = new Set();
+  for (const s of list) {
+    s.kind = seenBase.has(s.base) ? 'partial' : 'full';
+    seenBase.add(s.base);
+  }
+}
+
+function upsert(P, snap) {
+  const i = P.snapshots.findIndex((s) => s.provider === snap.provider && s.date === snap.date);
+  if (i >= 0) {
+    const old = P.snapshots[i];
+    // Snapshot dari laporan asli tidak ditimpa oleh data kolom laporan lain.
+    if (old.origin === 'report' && snap.origin !== 'report') return { snap: old, added: false };
+    // Laporan lebih baru untuk tanggal yang sama tetap mengganti isi (mis. revisi teks).
+    P.snapshots[i] = Object.assign({}, old, snap);
+    return { snap: P.snapshots[i], added: false };
+  }
+  P.snapshots.push(snap);
+  return { snap, added: true };
+}
+
+/** Simpan laporan sebagai snapshot. Hasil: snapshot utama laporan tersebut dan status penambahan. */
+export function addSnapshots(P, r, meta = {}) {
+  if (!Array.isArray(P.snapshots)) P.snapshots = [];
+  let main = null, added = false;
+  if (r.type === 'sustainalytics') {
+    const date = r.lastUpdate || r.fullUpdate;
+    if (!date) return null;
+    const res = upsert(P, Object.assign({ id: `sus:${date}`, provider: 'sustainalytics', date, base: r.fullUpdate || date, editionYear: r.editionYear, origin: 'report', doc: meta.hash || null, name: meta.name || '' }, compactSus(r)));
+    main = res.snap; added = res.added;
+    reclassify(P, 'sustainalytics');
+  } else if (r.type === 'msci') {
+    const cols = [r.prior, r.last, r.update];
+    const mainCol = r.update && r.update.date ? 2 : 1;
+    cols.forEach((c, idx) => {
+      if (!c || !c.date) return;
+      const isMain = idx === mainCol;
+      const base = idx === 2 ? (r.last && r.last.date) || c.date : c.date;
+      const snap = Object.assign({ id: `msci:${c.date}`, provider: 'msci', date: c.date, base, origin: isMain ? 'report' : 'column', doc: meta.hash || null, name: meta.name || '' }, compactMsci(c, r, isMain));
+      if (idx === 2 && snap.letter == null && r.last) snap.letter = r.last.letter;
+      const res = upsert(P, snap);
+      if (isMain) { main = res.snap; added = res.added; }
+    });
+    reclassify(P, 'msci');
+  }
+  return main ? { snap: main, added } : null;
+}
+
+export function listSnapshots(P, provider) {
+  return (P.snapshots || []).filter((s) => s.provider === provider).sort((a, b) => a.date.localeCompare(b.date));
+}
+
+/** Snapshot pembanding bawaan: laporan terbaru vs laporan tepat sebelumnya. */
+export function defaultPair(P, provider) {
+  const l = listSnapshots(P, provider);
+  return l.length >= 2 ? [l[l.length - 2], l[l.length - 1]] : [null, l[l.length - 1] || null];
+}
+
+function push(out, area, item, from, to, opts = {}) {
+  const a = from == null ? null : from, b = to == null ? null : to;
+  if (a === b) return;
+  const num = typeof a === 'number' || typeof b === 'number';
+  const delta = num && a != null && b != null ? round(b - a) : null;
+  if (num && delta != null && Math.abs(delta) < 0.005) return;
+  // Arah: "better" bila perubahan menguntungkan perusahaan.
+  let dir = 'info';
+  if (delta != null) dir = (opts.lowerBetter ? delta < 0 : delta > 0) ? 'better' : 'worse';
+  else if (opts.dir) dir = opts.dir;
+  out.push({ area, item, from: a, to: b, delta, dir, group: opts.group || '' });
+}
+
+const LETTERS = ['CCC', 'B', 'BB', 'BBB', 'A', 'AA', 'AAA'];
+
+/** Daftar perubahan dari snapshot a ke snapshot b (lembaga sama). */
+export function diffSnapshots(a, b) {
+  const out = [];
+  if (!a || !b) return out;
+  if (b.provider === 'sustainalytics') {
+    push(out, 'Skor', 'ESG Risk Score', a.score, b.score, { lowerBetter: true });
+    push(out, 'Skor', 'Kategori risiko', a.category, b.category);
+    push(out, 'Skor', 'Exposure', a.exposure, b.exposure, { lowerBetter: true });
+    push(out, 'Skor', 'Management', a.management, b.management);
+    const am = new Map((a.meis || []).map((m) => [m.name, m]));
+    for (const m of b.meis || []) {
+      const p = am.get(m.name);
+      if (!p) { out.push({ area: 'MEI', item: m.name, from: null, to: m.unmanaged, delta: null, dir: 'info', group: 'MEI baru' }); continue; }
+      push(out, 'MEI', `${m.name} · Unmanaged Risk`, p.unmanaged, m.unmanaged, { lowerBetter: true, group: m.name });
+      push(out, 'MEI', `${m.name} · Exposure`, p.exposure, m.exposure, { lowerBetter: true, group: m.name });
+      push(out, 'MEI', `${m.name} · Management`, p.management, m.management, { group: m.name });
+      const ai = new Map((p.indicators || []).map((i) => [i.code || i.name, i]));
+      for (const i of m.indicators || []) {
+        const q = ai.get(i.code || i.name);
+        if (q) push(out, 'Indikator', `${i.code ? i.code + ' ' : ''}${i.name}`, q.raw, i.raw, { group: m.name });
+        else out.push({ area: 'Indikator', item: `${i.code ? i.code + ' ' : ''}${i.name}`, from: null, to: i.raw, delta: null, dir: 'info', group: `${m.name} · indikator baru` });
+      }
+      const ae = new Map((p.events || []).map((e) => [e.name, e.category]));
+      for (const e of m.events || []) if (ae.get(e.name) !== e.category) push(out, 'Insiden', e.name, ae.get(e.name) || 'None', e.category, { dir: 'worse', group: m.name });
+      for (const [n, c] of ae) if (!(m.events || []).some((e) => e.name === n)) push(out, 'Insiden', n, c, 'None', { dir: 'better', group: m.name });
+    }
+  } else {
+    const li = (x) => LETTERS.indexOf(x);
+    if (a.letter !== b.letter) push(out, 'Rating', 'Huruf rating', a.letter, b.letter, { dir: li(b.letter) > li(a.letter) ? 'better' : 'worse' });
+    push(out, 'Rating', 'Industry-Adjusted Score', a.ias, b.ias);
+    push(out, 'Rating', 'WAKIS', a.wakis, b.wakis);
+    const ak = new Map((a.keyIssues || []).map((k) => [k.name, k]));
+    for (const k of b.keyIssues || []) push(out, 'Key Issue', k.name, (ak.get(k.name) || {}).score, k.score);
+    const key = (s) => `${s.keyIssue}::${s.name}`;
+    const as = new Map((a.subs || []).map((s) => [key(s), s]));
+    for (const s of b.subs || []) {
+      const p = as.get(key(s));
+      if (!p) continue;
+      if (s.deduction != null || p.deduction != null) push(out, 'Deduksi', s.name, p.deduction, s.deduction, { group: s.theme || s.keyIssue });
+      else push(out, 'Sub-indikator', s.name, p.score, s.score, { group: s.keyIssue });
+    }
+    const ac = new Set((a.controversies || []).map((c) => c.headline));
+    for (const c of b.controversies || []) if (a.controversies && !ac.has(c.headline)) out.push({ area: 'Kontroversi', item: c.headline, from: null, to: c.assessment, delta: null, dir: 'worse', group: '' });
+    for (const m of b.metricChanges || []) {
+      if (m.date > a.date && m.date <= b.date) out.push({ area: 'Metrik Tata Kelola', item: m.metric, from: null, to: m.change, delta: m.delta, dir: m.delta > 0 ? 'better' : m.delta < 0 ? 'worse' : 'info', group: m.note || '' });
+    }
+  }
+  return out;
+}
+
+/** Semua perubahan antar-snapshot berurutan, untuk Excel "Log Perubahan". */
+export function changeLog(P) {
+  const rows = [];
+  for (const prov of ['sustainalytics', 'msci']) {
+    const l = listSnapshots(P, prov);
+    for (let i = 1; i < l.length; i++) for (const d of diffSnapshots(l[i - 1], l[i])) rows.push(Object.assign({ provider: prov, fromDate: l[i - 1].date, toDate: l[i].date, kind: l[i].kind }, d));
+  }
+  return rows;
+}
+
+/** Hapus snapshot milik satu dokumen. */
+export function removeSnapshotsOfDoc(P, hash) {
+  if (!Array.isArray(P.snapshots)) return;
+  P.snapshots = P.snapshots.filter((s) => s.doc !== hash);
+  reclassify(P, 'sustainalytics'); reclassify(P, 'msci');
+}
+
+/** Bentuk snapshot dari data proyek lama (sebelum fitur snapshot ada). */
+export function seedSnapshots(P) {
+  if (Array.isArray(P.snapshots)) return false;
+  P.snapshots = [];
+  for (const y of Object.keys(P.sus || {})) {
+    const d = P.sus[y];
+    if (d && !d.summaryOnly && (d.lastUpdate || d.fullUpdate)) addSnapshots(P, Object.assign({ type: 'sustainalytics' }, d));
+  }
+  for (const d of Object.values(P.msci || {})) {
+    if (!d || !d.date || !(d.keyIssues || []).length) continue;
+    P.snapshots.push(Object.assign({ id: `msci:${d.date}`, provider: 'msci', date: d.date, base: d.date, origin: 'column', doc: null, name: '' }, compactMsci(d, {}, false)));
+  }
+  for (const u of Object.values(P.msciUpdates || {})) {
+    if (!u || !u.date) continue;
+    upsert(P, Object.assign({ id: `msci:${u.date}`, provider: 'msci', date: u.date, base: u.ratingDate || u.date, origin: 'report', doc: null, name: '' }, compactMsci(u, u, true)));
+  }
+  reclassify(P, 'sustainalytics'); reclassify(P, 'msci');
+  return true;
+}

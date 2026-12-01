@@ -3,6 +3,14 @@ const MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8,
 const LETTER = '(AAA|AA|A|BBB|BB|B|CCC)';
 const clean = (s) => s.replace(/\s+/g, ' ').trim();
 
+// Sisa huruf ganda dari teks tebal MSCI yang lolos dari deduplikasi glyph.
+const GLYPH_FIX = [
+  [/W\w*ted[ -]Average/g, 'Weighted Average'], [/Ind\w*stry\b|Ind\w*strry+\b|Industtrr?yy/g, 'Industry'], [/MMaaximum|M\w?aaximum/g, 'Maximum'],
+  [/summarryy/g, 'summary'], [/\bbbelow\b/g, 'below'], [/scoreess/g, 'scores'], [/chhaannggede dbased/g, 'changed based'],
+  [/chhaannggeedd/g, 'changed'], [/Ad+e+d+\b/g, 'Added'], [/Rem+o+v+e+d+\b/g, 'Removed']
+];
+const fixGlyphs = (l) => (/([A-Za-z])\1/.test(l) ? GLYPH_FIX.reduce((t, [re, v]) => t.replace(re, v), l) : l);
+
 export function toIso(text) {
   const m = /([A-Za-z]{3})[a-z]*\.? (\d{1,2}),? (\d{4})/.exec(text || '');
   if (!m || !MONTHS[m[1].toLowerCase()]) return null;
@@ -34,71 +42,141 @@ function drillValues(rest) {
   return vals;
 }
 
-function parseMsciSubIndicators(pages) {
-  const subItems = [];
-  const seen = new Set();
-  const lines = pages.flat().map((l) => l.trim()).filter(Boolean);
+const LEVEL_ROW = /^(Exposure Score|Business Segment Exposure Score|Geographic Exposure Score|Management Score|Practices Score|Performance Score|Controversies|Controversy Deduction|Description|ESG Rating Letter Grade|Industry|Ind\w*\s+M\w+imum|W\w*ted)/;
+const PAGE_NOISE = /^(Page \d+ of|PT .*\([A-Z]+\)$|RATING ACTION DATE|LAST REPORT UPDATE|As of prior rating|[A-Z][a-z]{2} \d{1,2}, \d{4}\s{2,})/;
+const GOV_THEMES = { BOARD: 'Board', PAY: 'Pay', 'OWNERSHIP & CONTROL': 'Ownership & Control', ACCOUNTING: 'Accounting', 'BUSINESS ETHICS': 'Business Ethics', 'TAX TRANSPARENCY': 'Tax Transparency' };
+const themeKi = (t) => (/Business Ethics|Tax/.test(t) ? 'Corporate Behavior' : 'Corporate Governance');
+const num = (t) => (t == null || t === '-' ? null : parseFloat(t));
 
-  let currentKi = null;
-  const knownKis = [
-    'Carbon Emissions', 'Toxic Emissions & Waste', 'Biodiversity & Land Use',
-    'Water Stress', 'Health & Safety', 'Community Relations',
-    'Human Capital Development', 'Corporate Governance', 'Corporate Behavior'
-  ];
-
-  for (let i = 0; i < lines.length; i++) {
-    const l = lines[i];
-    const kiMatch = knownKis.find((k) => new RegExp(`^${k.replace('&', '(?:&|and)')}(?:\s+Key Issue|\s+Pillar|\s+Details|\s+Scorecard)?$`, 'i').exec(l));
-    if (kiMatch) { currentKi = kiMatch; continue; }
-    if (/^Corporate Governance/i.test(l) && l.length < 45) currentKi = 'Corporate Governance';
-    if (/^Corporate Behavior/i.test(l) && l.length < 45) currentKi = 'Corporate Behavior';
-
-    const mPeer = /^([A-Z][A-Za-z0-9&,'’\/() \-]{3,65}?)\s{2,}(\d+(?:\.\d+)?)\s{2,}(\d+(?:\.\d+)?)(?:\s{2,}(.+))?$/.exec(l);
-    if (mPeer && currentKi) {
-      const name = clean(mPeer[1]);
-      if (!/^(Key Issue|Score|Weight|Industry|Average|Total|Pillar|As of|Page|Year|20\d\d)/i.test(name)) {
-        const score = +mPeer[2], peer = +mPeer[3];
-        if (score <= 10 && peer <= 10) {
-          const key = `${currentKi}::${name}`;
-          if (!seen.has(key)) {
-            seen.add(key);
-            const nextNote = mPeer[4] ? clean(mPeer[4]) : ((lines[i + 1] && /^[•●-]/.test(lines[i + 1])) ? clean(lines[i + 1].replace(/^[•●-]\s*/, '')) : '');
-            subItems.push({ keyIssue: currentKi, name, score, industryAvg: peer, deduction: null, note: nextNote });
-          }
-          continue;
-        }
-      }
+// Baris sub-indikator pada tabel drill-down: tiga snapshot (prior, rating action, update terakhir).
+function drillSubs(lines) {
+  const out = [];
+  const start = lines.findIndex((l) => /As of prior rating action date/i.test(l));
+  if (start < 0) return out;
+  let ki = null, level = null, last = null;
+  for (let i = start; i < lines.length; i++) {
+    const l = lines[i].trim();
+    if (!l || PAGE_NOISE.test(l)) { last = null; continue; }
+    if (/^Governance Pillar Deductions/.test(l)) { last = null; continue; }
+    let g = /^(Corporate Governance|Corporate Behavior) (Deductions|Score)\s{2,}/.exec(l);
+    if (g) { ki = g[1]; level = g[2] === 'Deductions' ? 'themeDeduction' : 'theme'; last = null; continue; }
+    if (/^Tax Transparency\s{2,}/.test(l)) {
+      const t = l.split(/\s{2,}/);
+      out.push({ keyIssue: 'Corporate Behavior', level: level === 'themeDeduction' ? 'themeDeduction' : 'theme', name: 'Tax Transparency', scores: [num(t[1]), num(t[2]), num(t[3])] });
+      break;
     }
-
-    const mDed = /^([A-Z][A-Za-z0-9&,'’\/() \-]{3,65}?)\s{2,}(-\d+(?:\.\d+)?)(?:\s{2,}(.+))?$/.exec(l);
-    if (mDed) {
-      const name = clean(mDed[1]), ded = +mDed[2];
-      if (ded < 0 && ded >= -5 && !/^(Change|Diff|Total|Net)/i.test(name)) {
-        const ki = currentKi && /Behavior|Governance/i.test(currentKi) ? currentKi : (/ethic|corrupt|bribe|whistle|fraud|anti-competitive/i.test(name) ? 'Corporate Behavior' : 'Corporate Governance');
-        const key = `${ki}::${name}`;
-        if (!seen.has(key)) {
-          seen.add(key);
-          const nextNote = mDed[3] ? clean(mDed[3]) : ((lines[i + 1] && /^[•●-]/.test(lines[i + 1])) ? clean(lines[i + 1].replace(/^[•●-]\s*/, '')) : '');
-          subItems.push({ keyIssue: ki, name, score: null, industryAvg: null, deduction: ded, note: nextNote });
-        }
-        continue;
+    let m = /^(.+?) Key Issue Score\s{2,}/.exec(l);
+    if (m) { ki = clean(m[1]); level = ki === 'Corporate Governance' ? 'theme' : null; last = null; continue; }
+    if (/Pillar Score\*?\s{2,}/.test(l)) { last = null; continue; }
+    if (/^Practices Score/.test(l)) level = 'practice';
+    else if (/^Performance Score/.test(l)) level = 'performance';
+    if (LEVEL_ROW.test(l)) { last = null; continue; }
+    const t = l.split(/\s{2,}/);
+    if (t.length >= 4 && /^-?\d/.test(t[1]) && ki) {
+      const vals = [];
+      for (let k = 1; k < t.length; k++) {
+        if (/%$/.test(t[k])) { if (vals.length) vals[vals.length - 1].w = parseFloat(t[k]); continue; }
+        if (vals.length === 3) break;
+        vals.push({ s: num(t[k]) });
       }
-    }
-
-    const mFlag = /^([A-Z][A-Za-z0-9&,'’\/() \-]{4,60}?)\s{2,}(Flag|Deduction|Below Average|Laggard|Moderate|Limited|No Evidence|Partial)(?:\s{2,}(.+))?$/i.exec(l);
-    if (mFlag && currentKi) {
-      const name = clean(mFlag[1]);
-      const key = `${currentKi}::${name}`;
-      if (!seen.has(key) && !/^(Status|Assessment|Rating)/i.test(name)) {
-        seen.add(key);
-        subItems.push({ keyIssue: currentKi, name, score: null, industryAvg: null, deduction: null, flag: clean(mFlag[2]), note: mFlag[3] ? clean(mFlag[3]) : '' });
-      }
-    }
+      last = { keyIssue: ki, level: level || 'practice', name: clean(t[0]), scores: vals.map((v) => v.s), weight: (vals[2] || vals[1] || vals[0] || {}).w ?? null };
+      out.push(last);
+    } else if (last && t.length === 1 && l.length < 60) {
+      last.name = clean(`${last.name} ${l}`);
+    } else last = null;
   }
-  return subItems;
+  for (const s of out) {
+    const [a, b, c] = s.scores;
+    s.prior = a; s.atAction = b; s.score = c ?? b ?? a;
+    s.delta = c != null && b != null ? +(c - b).toFixed(2) : null;
+    s.industryAvg = null; s.deduction = null; s.note = '';
+  }
+  return out;
 }
 
-export function parseMsci(pages) {
+// Deduksi tata kelola per tema (Board, Pay, Ownership & Control, Accounting, Business Ethics, Tax).
+function govDeductions(lines) {
+  const out = [];
+  let theme = null, inScoring = false;
+  for (const raw of lines) {
+    const l = raw.trim();
+    if (GOV_THEMES[l]) { theme = GOV_THEMES[l]; inScoring = false; continue; }
+    if (/^KEY METRICS SCORING/.test(l)) { inScoring = !!theme; continue; }
+    if (!inScoring) continue;
+    if (/^Page \d+ of/.test(l)) { inScoring = false; continue; }
+    const m = /^([A-Z][A-Za-z0-9&,'’\/()% \-]{3,70}?)\s{2,}(-?\d+\.\d{2})(?:\s{2,}.*)?$/.exec(l);
+    if (!m) continue;
+    const name = clean(m[1]);
+    if (name === name.toUpperCase()) continue; // judul kelompok
+    const d = +m[2];
+    if (d >= 0 || d < -7) continue;
+    if (out.some((x) => x.name === name && x.theme === theme)) continue;
+    out.push({ keyIssue: themeKi(theme), theme, level: 'deduction', name, score: null, industryAvg: null, deduction: d, note: '' });
+  }
+  return out;
+}
+
+// Tabel praktik Business Ethics: praktik perusahaan vs praktik terbaik.
+function ethicsPractices(lines) {
+  const out = [];
+  const i0 = lines.findIndex((l) => /^Indicators\s{2,}Company Practice\s{2,}Best Practice\s{2,}Deduction/.test(l.trim()));
+  if (i0 < 0) return out;
+  let last = null;
+  for (let i = i0 + 1; i < Math.min(lines.length, i0 + 40); i++) {
+    const l = lines[i].trim();
+    if (/^\*|^Page \d/.test(l)) break;
+    const t = l.split(/\s{2,}/);
+    if (t.length >= 4 && /^-?\d+\.\d{2}$/.test(t[t.length - 1])) {
+      last = { name: clean(t[0]), company: clean(t[1]), best: clean(t.slice(2, -1).join(' ')), deduction: +t[t.length - 1] };
+      out.push(last);
+    } else if (last && /^[a-z]|^[A-Z][a-z]+$/.test(t[0]) && t[0].length < 40) {
+      last.name = clean(`${last.name} ${t[0]}`);
+    }
+  }
+  return out;
+}
+
+// Lampiran "ALL KEY METRIC & SCORE CHANGES": log perubahan metrik tata kelola.
+export function parseMetricChanges(lines) {
+  const out = [];
+  const i0 = lines.findIndex((l) => /^ALL KEY METRIC & SCORE CHANGES/i.test(l.trim()));
+  if (i0 < 0) return out;
+  for (let i = i0 + 1; i < Math.min(lines.length, i0 + 80); i++) {
+    const l = lines[i].trim();
+    if (/^Page \d|^CEO PAY|^[A-Z ]{12,}$/.test(l) && !/^Key Metric/.test(l)) break;
+    const m = /^(.+?)\s{2,}(Score Change|Flag Added|Flag Removed|[A-Z][a-z]+ (?:Added|Removed|Change))\s{2,}([A-Z][a-z]{2} \d{1,2}, \d{4})\s{2,}(-?\d+(?:\.\d+)?)(?:\s{2,}(.+))?$/.exec(l);
+    if (m) out.push({ metric: clean(m[1]), change: m[2], date: toIso(m[3]), delta: +m[4], note: m[5] ? clean(m[5]) : '' });
+  }
+  return out;
+}
+
+function parseMsciSubIndicators(pages) {
+  const lines = pages.flat();
+  const subs = drillSubs(lines);
+  const ded = govDeductions(lines);
+  const practices = ethicsPractices(lines);
+  const STEM = [['oversight', 'responsib'], ['audit'], ['train'], ['supplier'], ['whistle'], ['launder'], ['brib', 'corrupt']];
+  const stems = (n) => STEM.filter((g) => g.some((w) => n.toLowerCase().includes(w))).map((g) => g[0]);
+  for (const d of ded) {
+    const ds = stems(d.name);
+    let best = null, bestScore = 0;
+    for (const p of practices) {
+      if (p.used || Math.abs(p.deduction - d.deduction) > 0.001) continue;
+      const sc = stems(p.name).filter((x) => ds.includes(x)).length;
+      if (sc > bestScore) { best = p; bestScore = sc; }
+    }
+    if (best) { d.note = `Praktik: ${best.company}. Terbaik: ${best.best}.`; best.used = true; }
+  }
+  for (const p of practices) {
+    if (p.used || p.deduction >= 0) continue;
+    ded.push({ keyIssue: 'Corporate Behavior', theme: 'Business Ethics', level: 'deduction', name: p.name, score: null, industryAvg: null, deduction: p.deduction, note: `Praktik: ${p.company}. Terbaik: ${p.best}.` });
+  }
+  return subs.concat(ded);
+}
+
+export function parseMsci(rawPages) {
+  const pages = rawPages.map((p) => p.map(fixGlyphs));
+  if (rawPages.columns) pages.columns = rawPages.columns.map((c) => ({ left: (c.left || []).map(fixGlyphs), right: (c.right || []).map(fixGlyphs) }));
   const warnings = [];
   const lines = pages.flat();
   const text = lines.join('\n');
@@ -116,7 +194,7 @@ export function parseMsci(pages) {
     const ds = [...(lines[dateIdx + 1] || '').matchAll(/([A-Za-z]{3}\.? \d{1,2}, \d{4})/g)].map((m) => toIso(m[1]));
     ds.forEach((d, i) => { if (cols[i]) cols[i].date = d; });
   } else warnings.push('Tabel "ESG Rating drill down" tidak ditemukan.');
-  const rowRe = (label) => new RegExp(`^${label}\s{2,}(.+)$`);
+  const rowRe = (label) => new RegExp(`^${label}\\s{2,}(.+)$`);
   const region = dateIdx >= 0 ? lines.slice(dateIdx, dateIdx + 260) : [];
   for (const raw of region) {
     const l = raw.trim();
@@ -175,21 +253,32 @@ export function parseMsci(pages) {
   }
 
   r.subIndicators = parseMsciSubIndicators(pages);
+  r.metricChanges = parseMetricChanges(lines);
+  const ldu = /Last Data Update:\s*([A-Za-z]{3}\.? \d{1,2},? \d{4})/.exec(text);
+  if (ldu) r.lastDataUpdate = toIso(ldu[1]);
 
   const notesOf = (name) => {
     const s = r.scorecard.find((x) => x.name.toLowerCase() === name.toLowerCase());
     return s && s.notes.length ? s.notes : null;
   };
-  for (const snap of [r.prior, r.last, r.update]) {
-    if (!snap) continue;
+  [r.prior, r.last, r.update].forEach((snap, idx) => {
+    if (!snap) return;
+    // Skor sub-indikator mengikuti kolom snapshot masing-masing; deduksi hanya berlaku untuk laporan terkini.
+    const isLatest = idx === 2 || (idx === 1 && !r.update);
+    const subs = r.subIndicators
+      .filter((sub) => sub.scores ? sub.scores[idx] != null : isLatest)
+      .map((sub) => (!sub.scores ? sub : sub.level === 'themeDeduction'
+        ? Object.assign({}, sub, { score: null, deduction: sub.scores[idx] })
+        : Object.assign({}, sub, { score: sub.scores[idx] })));
+    const hasGovKi = snap.keyIssues.some((k) => /^Corporate (Governance|Behavio)/.test(k.name));
     for (const k of snap.keyIssues) {
       const baseName = k.name.replace(/ Pillar$/, '').toLowerCase();
       const s = r.scorecard.find((x) => x.name.toLowerCase() === baseName);
       if (s && s.industryAvg != null) k.industryAvg = s.industryAvg;
-      k.subIndicators = r.subIndicators.filter((sub) => sub.keyIssue.toLowerCase().includes(baseName) || baseName.includes(sub.keyIssue.toLowerCase()));
+      k.subIndicators = /pillar/i.test(k.name) && !/^governance/i.test(k.name) ? [] : subs.filter((sub) => sub.keyIssue.toLowerCase() === baseName || (baseName === 'governance' && !hasGovKi && /^Corporate/.test(sub.keyIssue)));
     }
-    snap.subIndicators = r.subIndicators;
-  }
+    snap.subIndicators = subs;
+  });
   if (r.update) for (const k of r.update.keyIssues) { const n = notesOf(k.name.replace(/ Pillar$/, '')); if (n) k.notes = n; }
 
   const left = (pages.columns && pages.columns[0] && pages.columns[0].left) || pages[0] || [];

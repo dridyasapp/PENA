@@ -1,8 +1,8 @@
 // Turunan data untuk tampilan dan Excel: edisi terurut, proyeksi, cek huruf, dan daftar prioritas.
-import { project, scoreCategory } from './engine/sustainalytics.js';
-import { buildSignals, pickSr, msciSrSignals } from './engine/signals.js';
-import { checkAction, indication, letterFromIas, minScoreOf, letterIndex, iasPerPoint } from './engine/msci.js';
-import { SUS_IND, MSCI_REC, genericRecommendation } from './data/dictionary.js';
+import { project, scoreCategory } from './engine/sustainalytics.js?v=2.4';
+import { buildSignals, pickSr, msciSrSignals } from './engine/signals.js?v=2.4';
+import { checkAction, indication, letterFromIas, minScoreOf, letterIndex, iasPerPoint } from './engine/msci.js?v=2.4';
+import { SUS_IND, MSCI_REC, genericRecommendation } from './data/dictionary.js?v=2.4';
 
 export const years = (obj) => Object.keys(obj || {}).map(Number).sort((a, b) => a - b);
 

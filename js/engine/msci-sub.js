@@ -4,7 +4,7 @@
 //   2. Bila perlu, tindak lanjut yang spesifik untuk sub-indikator itu: dari katalog, aturan kata kunci,
 //      atau dirangkai dari catatan penilai MSCI. Tidak pernah memakai kalimat umum key issue,
 //      supaya baris-baris dalam satu key issue tidak berisi teks yang sama.
-import { MSCI_SUB_CATALOG } from '../data/dictionary.js';
+import { MSCI_SUB_CATALOG } from '../data/dictionary.js?v=2.4';
 
 const norm = (s) => String(s || '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9%>= ]+/g, ' ').replace(/\s+/g, ' ').trim();
 const STOP = new Set(['and', 'the', 'of', 'in', 'on', 'for', 'to', 'by', 'a', 'an', 'with', 'or', 'policy', 'performance', 'program', 'programs', 'programme']);
@@ -76,6 +76,50 @@ const RULES = [
   [/audit/, 'Jalankan audit berkala di seluruh lokasi dan ungkap cakupan serta temuannya.']
 ];
 
+
+// Tindak lanjut khusus per sub-indikator drill-down MSCI (nama asli laporan). Dicek sebelum katalog dan aturan umum.
+export const SUB_ACTIONS = [
+  [/carbon emissions target progress/, 'Program', 'Publikasikan baseline, target, dan realisasi penurunan emisi tahunan agar progres target dapat dinilai.'],
+  [/carbon emissions target comprehensiveness/, 'Program', 'Tetapkan target absolut Scope 1+2 seluruh grup dengan tahun dasar dan tenggat; tambahkan target Scope 3.'],
+  [/capture ghg/, 'Pengungkapan', 'Ungkap portofolio CCS/CCUS: kapasitas, volume CO2 tertangkap, serta jadwal FID dan operasi.'],
+  [/energy consumption management/, 'Pengungkapan', 'Kuantifikasi penghematan energi dan reduksi emisi per program efisiensi.'],
+  [/cleaner sources of energy/, 'Program', 'Tetapkan target porsi energi bersih pada operasi sendiri dan ungkap realisasinya.'],
+  [/carbon emissions performance/, 'Implementasi', 'Turunkan intensitas GRK melalui reduksi flaring, metana, dan efisiensi energi.'],
+  [/third-party engagement or standard.*biodiversity/, 'Kebijakan', 'Adopsi standar pihak ketiga (mis. IFC PS6/IPIECA) untuk dampak biodiversitas dan ungkap cakupannya.'],
+  [/external stakeholder groups.*biodiversity/, 'Program', 'Jalin kemitraan atau verifikasi dengan lembaga konservasi internasional di lokasi sensitif.'],
+  [/programs to protect ecosystems/, 'Program', 'Perluas program perlindungan ekosistem ke seluruh lokasi utama dan ungkap luasannya.'],
+  [/biodiversity and land reclamation policy/, 'Kebijakan', 'Perluas kebijakan biodiversitas dan reklamasi ke seluruh operasi grup dan rantai pasok.'],
+  [/biodiversity impact assessments/, 'Program', 'Lakukan dan ungkap asesmen dampak biodiversitas untuk setiap lokasi operasi.'],
+  [/oil spills performance/, 'Implementasi', 'Pertahankan mitigasi tumpahan minyak dan ungkap jumlah serta volume tumpahan tahunan.'],
+  [/toxic emissions & waste target progress/, 'Program', 'Ungkap realisasi tahunan terhadap target emisi udara dan limbah B3.'],
+  [/toxic emissions & waste target comprehensiveness/, 'Program', 'Tetapkan target kuantitatif limbah B3 dan emisi udara (SOx, NOx, VOC, PM) dengan tahun dasar.'],
+  [/toxic emissions of supply chain/, 'Program', 'Terapkan penapisan dan audit lingkungan berkala bagi pemasok utama.'],
+  [/policies to address environmental impacts/, 'Kebijakan', 'Lengkapi kebijakan dampak lingkungan untuk seluruh operasi utama dan rantai pasok.'],
+  [/environmental management system|certified environmental/, 'Pengungkapan', 'Ungkap persentase lokasi bersertifikat ISO 14001 dan cakupan EMS grup.'],
+  [/environmental impact audits/, 'Program', 'Jalankan audit lingkungan berkala di seluruh lokasi dan ungkap cakupannya.'],
+  [/voc emissions performance/, 'Implementasi', 'Lanjutkan program LDAR dan vapor recovery; ungkap tren emisi VOC.'],
+  [/sox emissions performance/, 'Implementasi', 'Jalankan program reduksi SOx di kilang dan pembangkit dengan target tahunan.'],
+  [/nox emissions performance/, 'Implementasi', 'Terapkan low-NOx burner dan optimasi pembakaran dengan target tahunan.'],
+  [/hazardous waste performance/, 'Implementasi', 'Tetapkan target reduksi dan pemanfaatan limbah B3 serta jelaskan fluktuasinya.'],
+  [/health and safety performance is a factor in ceo/, 'Kebijakan', 'Masukkan indikator K3 sebagai komponen KPI dan remunerasi Direksi, lalu ungkap bobotnya.'],
+  [/evaluation of health & safety certification/, 'Pengungkapan', 'Ungkap persentase lokasi operasi yang tersertifikasi ISO 45001.'],
+  [/target to improve health and safety/, 'Program', 'Tetapkan target kuantitatif TRIR/LTIF tahunan untuk pekerja dan kontraktor.'],
+  [/total recordable injury rate/, 'Implementasi', 'Pertahankan tren penurunan TRIR dan tetapkan target tahunan terukur.'],
+  [/lost time incident rate/, 'Implementasi', 'Jalankan program penurunan LTIR berbasis analisis insiden pekerja dan kontraktor.'],
+  [/fatality intensity/, 'Implementasi', 'Investigasi akar masalah tiap fatalitas, terutama kontraktor, dan ungkap langkah korektifnya.'],
+  [/community impact assessment/, 'Program', 'Terapkan prinsip FPIC dan asesmen dampak sosial sebelum memasuki wilayah proyek baru.'],
+  [/effectiveness of its human rights/, 'Program', 'Tetapkan indikator dan asesmen risiko HAM berkala, lalu laporkan efektivitas kebijakan HAM.'],
+  [/contract security providers/, 'Kebijakan', 'Terapkan Voluntary Principles on Security & Human Rights pada seluruh kontrak jasa pengamanan.'],
+  [/^executives on board/, 'Implementasi', 'Kurangi rangkap eksekutif di Dewan atau ungkap mekanisme independensi pengawasan.'],
+  [/risk management expertise/, 'Pengungkapan', 'Publikasikan matriks kompetensi Dewan, termasuk keahlian manajemen risiko.'],
+  [/^corruption risk exposure/, 'Implementasi', 'Perkuat program antikorupsi (mis. ISO 37001) dan ungkap penyelesaian kasus.']
+];
+export function subAction(name) {
+  const n = String(name || '').toLowerCase();
+  const r = SUB_ACTIONS.find(([re]) => re.test(n));
+  return r ? { aspect: r[1], action: r[2] } : null;
+}
+
 /** Cari entri katalog yang sesuai: nama sama persis, atau kemiripan token ≥ 60% dalam key issue yang sama. */
 export function matchCatalog(name, keyIssue) {
   const n = norm(name);
@@ -146,8 +190,9 @@ export function msciSubFollowUp(sub, ki) {
     why = need ? (sub.note ? 'Disinggung catatan MSCI' : 'Key issue di bawah peer') : 'Key issue setara/di atas peer';
   }
   if (!need) return { need: false, action: '', why };
-  const cat = matchCatalog(sub.name, sub.keyIssue || (ki && ki.name) || '');
-  const action = (cat && cat.action) || ruleAction(sub.name) || noteAction(sub);
+  const sa = subAction(sub.name);
+  const cat = sa ? null : matchCatalog(sub.name, sub.keyIssue || (ki && ki.name) || '');
+  const action = (sa && sa.action) || (cat && cat.action) || ruleAction(sub.name) || noteAction(sub);
   return { need: true, action, why, catalog: cat || null };
 }
 
