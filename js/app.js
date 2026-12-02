@@ -95,7 +95,7 @@ const HELP_TOPICS = {
            <p><b>IAS (Industry-Adjusted Score, 0–10)</b> adalah skor akhir setelah nilai isu perusahaan dibandingkan dengan kompetitor sejenis di industri yang sama.</p>`
   },
   'ias-wakis': {
-    title: 'Kenapa Indikasi Bisa Beda dari Rating Resmi?',
+    title: 'Kenapa Proyeksi Bisa Beda dari Rating Resmi?',
     body: `<p><b>WAKIS</b> (rata-rata skor isu) diperbarui MSCI setiap bulan secara dinamis, sedangkan <b>Huruf Rating &amp; IAS resmi</b> hanya dikunci saat <i>Rating Action</i> tahunan.</p>
            <p>Jika WAKIS terbaru naik melewati batas industri, skor indikatif memproyeksikan kenaikan huruf pada evaluasi resmi berikutnya.</p>`
   },
@@ -107,6 +107,18 @@ const HELP_TOPICS = {
   'msci-reconcile': {
     title: 'Sinkronisasi Skor IAS vs Huruf',
     body: `<p>Mengecek kesesuaian huruf rating di laporan dengan rumus metodologi MSCI (Exhibit 2, buffer ±0,1). Status <i>Ada selisih update</i> muncul jika WAKIS terbaru sudah bergeser melampaui batas huruf lama.</p>`
+  },
+  'target': {
+    title: 'Target',
+    body: `<p>Target diatur di Pengaturan → Target KPI.</p>
+           <p><b>Sustainalytics:</b> sesuai bila skor proyeksi ≤ target (makin rendah makin baik).</p>
+           <p><b>MSCI:</b> sesuai bila skor (IAS) ≥ batas bawah huruf target.</p>`
+  },
+  'jarak': {
+    title: 'Jarak ke Kategori Lain',
+    body: `<p>Selisih skor ke batas kategori terdekat.</p>
+           <p><b>Sustainalytics:</b> skor perlu <b>turun</b> untuk pindah ke kategori lebih baik (mis. Medium → Low di bawah 20).</p>
+           <p><b>MSCI:</b> angka merah = sisa poin sebelum turun huruf; angka hijau = poin yang dibutuhkan untuk naik huruf.</p>`
   },
   'msci-subscore': {
     title: 'Skor Sub-Indikator MSCI',
@@ -305,45 +317,43 @@ function tabSus() {
     : delta < 0
       ? `<span class="kpi-badge up">▲ Membaik ${Math.abs(delta).toFixed(1)} poin</span>`
       : delta > 0
-        ? `<span class="kpi-badge down">▼ Naik +${Math.abs(delta).toFixed(1)} poin</span>`
+        ? `<span class="kpi-badge down">▼ Memburuk ${Math.abs(delta).toFixed(1)} poin</span>`
         : `<span class="kpi-badge neutral">Tetap · ${esc(L.category || '')}</span>`;
 
   const cards = `
     <div class="kpi-card sus">
-      <div class="kpi-top"><span>Risk Score ${L.editionYear}</span>${helpBtn('sus-score')}</div>
+      <div class="kpi-top"><span>Rating ${L.editionYear}</span>${helpBtn('sus-score')}</div>
       <div class="kpi-hero"><span class="kpi-num">${fmtNum(L.score)}</span><span class="kpi-unit">/ 100</span></div>
       ${deltaBadge}
-      <div class="kpi-sub">Kategori: <b>${esc(L.category || scoreCategory(L.score))}</b></div>
+      <div class="kpi-sub"><b>${esc(L.category || scoreCategory(L.score))}</b> · Exposure ${fmtNum(L.exposure && L.exposure.score)} · Mgmt ${fmtNum(L.management && L.management.score)} ${helpBtn('sus-exp-mgmt')}</div>
     </div>
     <div class="kpi-card sus-proj">
       <div class="kpi-top"><span>Proyeksi ${s.targetYear || ''}</span>${helpBtn('sus-proj')}</div>
       ${proj ? `
         <div class="kpi-hero"><span class="kpi-num">${fmtNum(proj.mid)}</span><span class="kpi-unit">${scoreCategory(proj.mid)}</span></div>
         <span class="kpi-badge accent-sus">Rentang ${fmtNum(proj.opt)} – ${fmtNum(proj.pes)}</span>
-        <div class="kpi-sub">Basis: <b>${srTxt}</b></div>
+        <div class="kpi-sub">Basis ${srTxt}</div>
       ` : `<div class="kpi-hero"><span class="kpi-num md">–</span></div><div class="kpi-sub">Unggah ${srTxt} untuk proyeksi</div>`}
     </div>
-    <div class="kpi-card sus">
-      <div class="kpi-top"><span>Exposure / Mgmt</span>${helpBtn('sus-exp-mgmt')}</div>
-      <div class="kpi-hero"><span class="kpi-num md">${fmtNum(L.exposure && L.exposure.score)}</span><span class="kpi-unit">/ ${fmtNum(L.management && L.management.score)}</span></div>
-      <span class="kpi-badge neutral">Mgmt ${fmtNum(L.management && L.management.score, 0)}%</span>
-      <div class="kpi-sub">Paparan vs Pengelolaan</div>
-    </div>
     <div class="kpi-card ${tNext ? (tNext.ok ? 'good' : 'warn') : 'sus'}">
-      <div class="kpi-top"><span>${tNext ? `Target ${s.targetYear}` : lowerName ? `Menuju ${lowerName}` : 'Peringkat'}</span></div>
+      <div class="kpi-top"><span>Target ${s.targetYear || ''}</span>${helpBtn('target')}</div>
       ${tNext ? `
         <div class="kpi-hero"><span class="kpi-num md">${fmtNum(tNext.target)}</span><span class="kpi-unit">maks</span></div>
-        <span class="kpi-badge ${tNext.ok ? 'up' : 'down'}">${tNext.ok ? '✓ Tercapai' : `Selisih ${signed(tNext.gap)}`}</span>
-        <div class="kpi-sub">Status proyeksi ${s.targetYear}</div>
-      ` : lowerName ? `
-        <div class="kpi-hero"><span class="kpi-num md">−${(proj.mid - lower + 0.01).toFixed(1)}</span><span class="kpi-unit">poin</span></div>
-        <span class="kpi-badge neutral">Butuh penurunan skor</span>
-        <div class="kpi-sub">Dari proyeksi ${fmtNum(proj.mid)}</div>
-      ` : `<div class="kpi-hero"><span class="kpi-num md">${L.rank && L.rank.subindustry ? `${L.rank.subindustry.rank}/${L.rank.subindustry.total}` : '–'}</span></div><div class="kpi-sub">Peringkat subindustri</div>`}
+        <span class="kpi-badge ${tNext.ok ? 'up' : 'down'}">${tNext.ok ? '✓ Sesuai target' : `Belum sesuai target · selisih ${signed(tNext.gap)}`}</span>
+        <div class="kpi-sub">Dibandingkan dengan proyeksi ${s.targetYear}</div>
+      ` : `<div class="kpi-hero"><span class="kpi-num md">–</span></div><div class="kpi-sub">Atur di Pengaturan → Target KPI</div>`}
+    </div>
+    <div class="kpi-card sus">
+      <div class="kpi-top"><span>Jarak ke Kategori Lain</span>${helpBtn('jarak')}</div>
+      ${proj && lowerName ? `
+        <div class="kpi-hero"><span class="kpi-num md">${(proj.mid - lower + 0.01).toFixed(1)}</span><span class="kpi-unit">poin</span></div>
+        <span class="kpi-badge neutral">Ke ${esc(lowerName)} bila skor turun</span>
+        <div class="kpi-sub">Dari proyeksi ${fmtNum(proj.mid)}${L.rank && L.rank.subindustry ? ` · peringkat subindustri ${L.rank.subindustry.rank}/${L.rank.subindustry.total}` : ''}</div>
+      ` : `<div class="kpi-hero"><span class="kpi-num md">–</span></div><div class="kpi-sub">Menunggu proyeksi</div>`}
     </div>`;
 
   const warn = s.latest && s.latest.warnings && s.latest.warnings.length ? `<div class="warn-note">${s.latest.warnings.map(esc).join('<br>')}</div>` : '';
-  return statusBar + warn + `<div class="row"><section class="card chart-card"><div class="card-head"><div><h2>Tren ESG Risk Score</h2><div class="muted small">Semakin rendah semakin baik</div></div>${legend('#6D28D9')}</div>${chart}</section><aside class="stats">${cards}</aside></div>` + compareCard('sustainalytics') + (s.latest ? meiTable(s) : '');
+  return statusBar + warn + `<div class="row"><section class="card chart-card"><div class="card-head"><div><h2>Tren Rating Sustainalytics</h2><div class="muted small">Skor 0–100, makin rendah makin baik</div></div>${legend('#6D28D9')}</div>${chart}</section><aside class="stats">${cards}</aside></div>` + compareCard('sustainalytics') + (s.latest ? meiTable(s) : '');
 }
 
 function legend(color) {
@@ -435,16 +445,16 @@ function tabMsci() {
     const t = P.targets.msci[a.date.slice(0, 4)];
     if (t) targets[i] = minScoreOf(t);
     const bad = checks[a.date] && checks[a.date].status === 'tidak-sesuai';
-    return { x: i, value: a.ias, label: `${fmtNum(a.ias, 2)} · ${a.letter || letterFromIas(a.ias)}${bad ? '*' : ''}`, flag: bad, sub: a.dataFY ? `FY${a.dataFY}` : 'resmi' };
+    return { x: i, value: a.ias, label: `${fmtNum(a.ias, 2)} · ${a.letter || letterFromIas(a.ias)}${bad ? '*' : ''}`, flag: bad, sub: a.dataFY ? `FY${a.dataFY}` : 'data FY –' };
   });
   const hasInd = ind && ind.ias != null && U && (!L || U.date > L.date);
   let projection = null;
   if (hasInd) {
     const x = shown.length;
-    labels[x] = ind.simChanged ? 'Simulasi' : `Indikasi ${fmtMonth(U.date)}`;
+    labels[x] = ind.simChanged ? 'Simulasi' : `${fmtMonth(U.date)} · proyeksi`;
     const t = P.targets.msci[U.date.slice(0, 4)];
     if (t) targets[x] = minScoreOf(t);
-    projection = { x, mid: ind.ias, lo: ind.lo, hi: ind.hi, label: `${fmtNum(ind.ias, 2)} · ${ind.letter}`, range: `WAKIS ${fmtNum(ind.wakis, 2)}`, sub: ind.simChanged ? 'simulasi' : 'indikasi' };
+    projection = { x, mid: ind.ias, lo: ind.lo, hi: ind.hi, label: `${fmtNum(ind.ias, 2)} · ${ind.letter}`, range: `WAKIS ${fmtNum(ind.wakis, 2)}`, sub: ind.simChanged ? 'simulasi' : `update ${fmtMonth(U.date)}` };
   }
   const evs = P.events.filter((e) => e.provider === 'MSCI').map((e) => {
     if (projection && +U.date.slice(0, 4) === +e.year) return { x: projection.x, text: 'Kontroversi' };
@@ -480,42 +490,42 @@ function tabMsci() {
 
   const ratingBadge = prevL
     ? (letterIndex(L.letter) > letterIndex(prevL.letter)
-      ? `<span class="kpi-badge up">▲ Naik dari ${esc(prevL.letter)}</span>`
+      ? `<span class="kpi-badge up">▲ Membaik dari ${esc(prevL.letter)}</span>`
       : letterIndex(L.letter) < letterIndex(prevL.letter)
-        ? `<span class="kpi-badge down">▼ Turun dari ${esc(prevL.letter)}</span>`
+        ? `<span class="kpi-badge down">▼ Memburuk dari ${esc(prevL.letter)}</span>`
         : `<span class="kpi-badge neutral">Tetap ${esc(prevL.letter)}</span>`)
     : `<span class="kpi-badge neutral">Rating Resmi</span>`;
 
   const cards = `
     <div class="kpi-card msci">
-      <div class="kpi-top"><span>Rating Resmi · ${fmtDate(L.date)}</span>${helpBtn('msci-rating')}</div>
+      <div class="kpi-top"><span>Rating ${(L.date || '').slice(0, 4)}</span>${helpBtn('msci-rating')}</div>
       <div class="kpi-hero"><span class="kpi-num">${esc(L.letter || '–')}</span><span class="kpi-unit">IAS ${fmtNum(L.ias, 2)}</span></div>
       ${ratingBadge}
-      <div class="kpi-sub">Basis data kinerja FY${L.dataFY || '–'}</div>
+      <div class="kpi-sub">Rating action ${fmtDate(L.date)} · data FY${L.dataFY || '–'}</div>
     </div>
     <div class="kpi-card msci-proj">
-      <div class="kpi-top"><span>${hasInd ? (ind.simChanged ? 'Hasil Simulasi' : `Indikasi · ${fmtDate(U.date)}`) : 'Indikasi Terkini'}</span>${helpBtn('ias-wakis')}</div>
+      <div class="kpi-top"><span>${hasInd && ind.simChanged ? 'Proyeksi (Simulasi)' : `Proyeksi ${tYear}`}</span>${helpBtn('ias-wakis')}</div>
       ${hasInd ? `
         <div class="kpi-hero"><span class="kpi-num">${esc(ind.letter)}</span><span class="kpi-unit">IAS ${fmtNum(ind.ias, 2)}</span></div>
-        <span class="kpi-badge ${ind.changes ? 'up' : 'accent-msci'}">${ind.changes ? `▲ Potensi naik dari ${esc(ind.current)}` : 'Huruf tetap'}</span>
-        <div class="kpi-sub">WAKIS terkini: <b>${fmtNum(ind.wakis, 2)}</b></div>
-      ` : `<div class="kpi-hero"><span class="kpi-num md">–</span></div><div class="kpi-sub">Menunggu pembaruan</div>`}
+        <span class="kpi-badge ${ind.changes ? 'up' : 'accent-msci'}">${ind.changes ? `▲ Potensi membaik dari ${esc(ind.current)}` : 'Tetap'}</span>
+        <div class="kpi-sub">Dari update ${fmtDate(U.date)} · WAKIS ${fmtNum(ind.wakis, 2)}</div>
+      ` : `<div class="kpi-hero"><span class="kpi-num md">–</span></div><div class="kpi-sub">Menunggu laporan update</div>`}
     </div>
     <div class="kpi-card ${tS ? (tS.ok ? 'good' : 'warn') : 'msci'}">
-      <div class="kpi-top"><span>Target ${tYear}</span></div>
+      <div class="kpi-top"><span>Target ${tYear}</span>${helpBtn('target')}</div>
       ${tS ? `
         <div class="kpi-hero"><span class="kpi-num">${esc(tS.target)}</span><span class="kpi-unit">≥ ${tS.min.toFixed(2)}</span></div>
-        <span class="kpi-badge ${tS.ok ? 'up' : 'down'}">${tS.ok ? '✓ Sesuai Target' : 'Belum Sesuai'}</span>
-        <div class="kpi-sub">Batas minimal IAS</div>
+        <span class="kpi-badge ${tS.ok ? 'up' : 'down'}">${tS.ok ? '✓ Sesuai target' : 'Belum sesuai target'}</span>
+        <div class="kpi-sub">Skor minimal huruf target</div>
       ` : `<div class="kpi-hero"><span class="kpi-num md">–</span></div><div class="kpi-sub">Atur di Pengaturan → Target KPI</div>`}
     </div>
     <div class="kpi-card ${safe != null && safe < 0.3 ? 'warn' : 'msci'}">
-      <div class="kpi-top"><span>Margin Peringkat</span>${helpBtn('margin-msci')}</div>
+      <div class="kpi-top"><span>Jarak ke Kategori Lain</span>${helpBtn('jarak')}</div>
       <div class="margin-pills">
         <div class="m-pill down"><b>−${safe != null ? safe.toFixed(2) : '–'}</b><span>Turun</span></div>
         <div class="m-pill up"><b>${nextUp ? '+' + (nextUp - ref).toFixed(2) : '–'}</b><span>Naik</span></div>
       </div>
-      <div class="kpi-sub">Jarak poin IAS ke batas huruf</div>
+      <div class="kpi-sub">Poin skor ke huruf di bawah / di atas</div>
     </div>`;
 
   const chkRows = m.checks.filter((c) => c.ias != null).map((c) => `<div class="trow chk ${c.status === 'tidak-sesuai' ? 'hl' : ''}"><span class="b">${fmtDate(c.date)}</span><span class="b">${esc(c.letter || '–')}</span><span class="num">${fmtNum(c.ias, 2)}</span><span class="b">${esc(c.expected || '–')}</span><span class="num">${c.iasCalc != null ? c.iasCalc.toFixed(2) : '–'}</span><span class="small ${c.status === 'sesuai' ? 'good' : c.status === 'tidak-sesuai' ? 'bad' : 'muted'}">${esc(c.note)}</span></div>`).join('')
@@ -554,7 +564,7 @@ function tabMsci() {
   const isReconcileWarn = m.checks.some((c) => c.status === 'tidak-sesuai') || (hasInd && ind.stale && ind.changes);
 
   return statusBar
-    + `<div class="row"><section class="card chart-card"><div class="card-head"><div><h2>Tren MSCI ESG Rating</h2><div class="muted small">Posisi Industry-Adjusted Score (0–10)</div></div>${legend('#1D4ED8')}</div>${chart}</section><aside class="stats">${cards}</aside></div>`
+    + `<div class="row"><section class="card chart-card"><div class="card-head"><div><h2>Tren Rating MSCI</h2><div class="muted small">Skor 0–10 (IAS), makin tinggi makin baik</div></div>${legend('#1D4ED8')}</div>${chart}</section><aside class="stats">${cards}</aside></div>`
     + compareCard('msci')
     + `<section class="card"><div class="card-head"><div><h2>Breakdown Key Issue MSCI</h2><div class="muted small">Klik nama isu untuk rincian sub-indikator, perbandingan industri, &amp; simulasi</div></div>${msciFilterCtrl}</div>
       ${kis.length ? `<div class="scroll"><div class="tbl" style="min-width:960px"><div class="thead ki" style="${grid}"><span>Key Issue</span><span>Bobot</span>${acts.map((a) => `<span>${fmtMonth(a.date)}</span>`).join('')}${U ? `<span>Terkini</span>` : ''}<span>vs Sebelumnya</span>${U ? '<span>Sejak Action</span>' : ''}<span>Simulasi</span></div>${kiRows}</div></div>` : '<p class="muted">Key issue belum tersedia.</p>'}
