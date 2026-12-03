@@ -1,8 +1,9 @@
 // js/engine/snapshots.js — Snapshot laporan rating: klasifikasi pembaruan penuh/parsial dan perbandingan dua laporan.
 //
 // Setiap laporan yang diunggah disimpan sebagai snapshot di P.snapshots (tidak menimpa laporan lain).
-//   Sustainalytics: base = tanggal full update. Tanggal "last update" lebih baru dengan base sama = parsial.
-//   MSCI:           base = tanggal rating action. Tanggal "last report update" lebih baru dengan base sama = parsial.
+//   Sustainalytics: base = tanggal full update. Bila "last update" lebih baru dari full update = parsial.
+//   MSCI:           base = tanggal rating action. Bila "last report update" lebih baru dari rating action = parsial.
+// Perbandingan bawaan selalu laporan terbaru vs laporan dengan tanggal update tepat sebelumnya.
 // Laporan MSCI memuat tiga kolom drill-down (prior action, last action, last update), sehingga snapshot
 // rating action ikut terbentuk dari kolom tabel bila PDF aslinya tidak diunggah.
 
@@ -35,12 +36,8 @@ function compactMsci(col, r, withSubsIdx) {
 
 /** Tetapkan jenis (penuh/parsial) ulang untuk semua snapshot satu lembaga. */
 function reclassify(P, provider) {
-  const list = P.snapshots.filter((s) => s.provider === provider).sort((a, b) => a.date.localeCompare(b.date));
-  const seenBase = new Set();
-  for (const s of list) {
-    s.kind = seenBase.has(s.base) ? 'partial' : 'full';
-    seenBase.add(s.base);
-  }
+  // Penuh bila tanggal laporan = tanggal full update / rating action; selain itu parsial.
+  for (const s of P.snapshots) if (s.provider === provider) s.kind = s.date === s.base ? 'full' : 'partial';
 }
 
 function upsert(P, snap) {
@@ -66,6 +63,14 @@ export function addSnapshots(P, r, meta = {}) {
     if (!date) return null;
     const res = upsert(P, Object.assign({ id: `sus:${date}`, provider: 'sustainalytics', date, base: r.fullUpdate || date, editionYear: r.editionYear, origin: 'report', doc: meta.hash || null, name: meta.name || '' }, compactSus(r)));
     main = res.snap; added = res.added;
+    // Momentum di laporan memuat skor ~12 bulan sebelumnya; simpan sebagai titik riwayat (tanpa rincian MEI).
+    for (const h of r.history || []) {
+      if (h.year === r.editionYear || h.score == null || !r.lastUpdate) continue;
+      const d = `${+r.lastUpdate.slice(0, 4) - (r.editionYear - h.year)}${r.lastUpdate.slice(4)}`;
+      if (P.snapshots.some((x) => x.provider === 'sustainalytics' && x.date === d)) continue;
+      P.snapshots.push({ id: `sus:${d}`, provider: 'sustainalytics', date: d, base: 'momentum', editionYear: h.year, origin: 'momentum', doc: meta.hash || null, name: meta.name || '',
+        score: h.score, category: null, exposure: h.exposure ?? null, management: h.management ?? null, dataFY: null, meis: [] });
+    }
     reclassify(P, 'sustainalytics');
   } else if (r.type === 'msci') {
     const cols = [r.prior, r.last, r.update];
@@ -141,19 +146,19 @@ export function diffSnapshots(a, b) {
     push(out, 'Rating', 'Industry-Adjusted Score', a.ias, b.ias);
     push(out, 'Rating', 'WAKIS', a.wakis, b.wakis);
     const ak = new Map((a.keyIssues || []).map((k) => [k.name, k]));
-    for (const k of b.keyIssues || []) push(out, 'Key Issue', k.name, (ak.get(k.name) || {}).score, k.score);
+    for (const k of b.keyIssues || []) push(out, 'Key Issue', k.name, (ak.get(k.name) || {}).score, k.score, { group: k.name.replace(/ Pillar$/, '') });
     const key = (s) => `${s.keyIssue}::${s.name}`;
     const as = new Map((a.subs || []).map((s) => [key(s), s]));
     for (const s of b.subs || []) {
       const p = as.get(key(s));
       if (!p) continue;
-      if (s.deduction != null || p.deduction != null) push(out, 'Deduksi', s.name, p.deduction, s.deduction, { group: s.theme || s.keyIssue });
+      if (s.deduction != null || p.deduction != null) push(out, 'Deduksi', s.theme ? `${s.name} (${s.theme})` : s.name, p.deduction, s.deduction, { group: s.keyIssue });
       else push(out, 'Sub-indikator', s.name, p.score, s.score, { group: s.keyIssue });
     }
     const ac = new Set((a.controversies || []).map((c) => c.headline));
-    for (const c of b.controversies || []) if (a.controversies && !ac.has(c.headline)) out.push({ area: 'Kontroversi', item: c.headline, from: null, to: c.assessment, delta: null, dir: 'worse', group: '' });
+    for (const c of b.controversies || []) if (a.controversies && !ac.has(c.headline)) out.push({ area: 'Kontroversi', item: c.headline, from: null, to: c.assessment, delta: null, dir: 'worse', group: 'Kontroversi' });
     for (const m of b.metricChanges || []) {
-      if (m.date > a.date && m.date <= b.date) out.push({ area: 'Metrik Tata Kelola', item: m.metric, from: null, to: m.change, delta: m.delta, dir: m.delta > 0 ? 'better' : m.delta < 0 ? 'worse' : 'info', group: m.note || '' });
+      if (m.date > a.date && m.date <= b.date) out.push({ area: 'Metrik Tata Kelola', item: m.metric, from: null, to: m.change, delta: m.delta, dir: m.delta > 0 ? 'better' : m.delta < 0 ? 'worse' : 'info', group: 'Metrik tata kelola', note: m.note || '' });
     }
   }
   return out;

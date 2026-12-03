@@ -4,7 +4,7 @@
 //   2. Bila perlu, tindak lanjut yang spesifik untuk sub-indikator itu: dari katalog, aturan kata kunci,
 //      atau dirangkai dari catatan penilai MSCI. Tidak pernah memakai kalimat umum key issue,
 //      supaya baris-baris dalam satu key issue tidak berisi teks yang sama.
-import { MSCI_SUB_CATALOG } from '../data/dictionary.js?v=2.4';
+import { MSCI_SUB_CATALOG } from '../data/dictionary.js?v=2.4.5';
 
 const norm = (s) => String(s || '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9%>= ]+/g, ' ').replace(/\s+/g, ' ').trim();
 const STOP = new Set(['and', 'the', 'of', 'in', 'on', 'for', 'to', 'by', 'a', 'an', 'with', 'or', 'policy', 'performance', 'program', 'programs', 'programme']);
