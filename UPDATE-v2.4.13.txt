@@ -1,0 +1,16 @@
+PENA v2.4.13 — Laporan Sustainalytics format "Last Full Update" terbaca lengkap
+
+Salin file-file di zip ini ke repo (timpa yang lama), lalu commit & push.
+Setelah itu hapus laporan Sustainalytics yang sebelumnya hanya terbaca skornya, lalu unggah ulang.
+
+Penyebab: laporan dari Global Access ada dua format.
+  A. "Full Update Date … / Last Update …"  (mis. laporan 25 Nov & 3 Des 2026) — sudah terbaca.
+  B. "Last Full Update …" tanpa tanggal laporan (mis. 31 Des 2025, 29 Jun 2026) — sebelumnya gagal.
+Perbaikan untuk format B:
+- Skor, tabel MEI (judul "Issue Name"), nama MEI ("Carbon -Own Operations" disamakan),
+  78 indikator lengkap dengan kode, alasan, FY, dan metrik kuantitatif.
+- Tanggal laporan diambil otomatis dari nama berkas (…_06_29_2026.pdf); bisa diubah di Daftar Dokumen.
+- Riwayat perubahan skor (Score Change Log) dibaca; bila tidak ada perubahan sesudah full update,
+  laporan dicatat sebagai full update (mis. laporan 31 Des 2025 → full update 30 Des 2025).
+- Data intensitas (air, NOx, SOx, GRK) diambil dari metrik indikator agar tetap bisa dibandingkan dengan SR.
+Grafik: titik "riwayat" (Momentum) tidak ditampilkan bila sudah ada ≥2 laporan asli.
