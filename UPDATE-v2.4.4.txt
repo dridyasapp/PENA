@@ -1,0 +1,12 @@
+PENA – Pembaruan v2.4.4 (dipasang di atas v2.4.3)
+
+Laporan parsial Sustainalytics kini tampil di dashboard:
+- Kartu Rating menampilkan skor laporan parsial terbaru, tanggalnya, dan perubahan
+  dibanding update sebelumnya. Status bar menampilkan "Pembaruan parsial <tanggal>".
+- Bila tanggal full update tidak terbaca, aplikasi memakai full update dari laporan
+  sebelumnya, sehingga laporan masuk ke edisi yang benar.
+- Bila laporan hanya memuat skor total (tanpa tabel MEI), skor tetap dipakai dan rincian
+  MEI diambil dari laporan sebelumnya, dengan catatan di atas tabel MEI.
+- Bila skor tidak terbaca, aplikasi meminta skor diisi manual.
+
+Setelah pasang: hapus laporan parsial yang sudah diunggah di Pengaturan, lalu unggah ulang.
