@@ -4,8 +4,9 @@
 // Semua angka diambil dari snapshot laporan yang sudah dianalisis aplikasi. Bagian yang tidak bisa dibuat
 // otomatis ditandai kotak kuning "Isi manual". Lampiran berisi screenshot halaman laporan lama vs baru.
 
-import { listSnapshots, diffSnapshots, defaultPair } from './engine/snapshots.js?v=2.4.6';
+import { listSnapshots, diffSnapshots, defaultPair } from './engine/snapshots.js?v=2.4.7';
 import { renderEvidence, closeEvidenceDocs } from './evidence.js?v=2.4.6';
+import { fmtN, fmtPct, srSentence } from './engine/sr-metrics.js?v=2.4.7';
 
 const FONT = 'Tw Cen MT';
 const C = { title: '002060', head: '003B4F', banner: '084A74', text: '000000', muted: '595959', red: 'C00000', green: '00B050', line: 'BFBFBF', light: 'EEF3F8', manualFill: 'FFF2A8', manualLine: 'B58900', manualText: '5C4400', hl: 'FFFF00' };
@@ -294,7 +295,71 @@ async function evidenceSlide(pres, heading, caption, A, B, specA, specB, onProgr
   return s;
 }
 
-export async function buildSustainalyticsPpt(P, cmp, onProgress) {
+
+// ---------------------------------------------------------------- data pendukung SR
+async function srSlides(pres, A, B, c, sr, onProgress) {
+  const rows = sr.srForPair(c.mei.name, A, B).filter(({ it, match }) => match || it.restated.length || (it.prev && Math.abs(it.yoyPct || 0) >= 5));
+  if (!rows.length) return;
+  const yrs = sr.srYears;
+  const s = pres.addSlide({ masterName: 'KONTEN' });
+  title(s, `Data Pendukung dari Sustainability Report ${yrs[yrs.length - 1]}\n(${c.mei.name})`, { h: 0.75, size: 22 });
+  // Kalimat kesimpulan: prioritaskan temuan yang cocok dengan perubahan di lembaga rating.
+  const ok = rows.filter((r) => r.match && r.match.ok);
+  const lead = ok.length ? ok.map((r) => r.match.text).join(' ') : rows.map((r) => srSentence(r.it)).slice(0, 2).join('. ') + '.';
+  para(s, [{ text: lead }], { x: 0.3, y: 0.88, w: 12.75, h: 0.62, fontSize: 13 });
+  const t = [[th('Metrik SR'), th(`Nilai per tahun (SR ${yrs[yrs.length - 1]})`), th('Perubahan'), th(`Penyajian kembali (SR ${yrs[0]} → SR ${yrs[yrs.length - 1]})`), th('Cocok dengan Sustainalytics?')]];
+  for (const { it, match } of rows.slice(0, 5)) {
+    const ser = Object.keys(it.series).map(Number).sort((a, b) => a - b).map((y) => `${y}: ${fmtN(it.series[y])}`).join('\n');
+    const yoy = it.prev ? `${it.prev.year}→${it.latest.year}: ${it.yoyPct != null ? fmtPct(it.yoyPct) : `${it.yoyAbs > 0 ? '+' : ''}${fmtN(it.yoyAbs)} ${it.def.unit}`}${it.sum3 != null ? `\n3 tahun: ${it.sum3} ${it.def.unit}` : ''}` : '–';
+    const rs = it.restated.length ? it.restated.map((r) => `${r.year}: ${fmtN(r.old)} → ${fmtN(r.new)} (${fmtPct(r.pct)})`).join('\n') : 'Tidak ada';
+    const mt = match ? `${match.src}: ${match.from ?? '–'} → ${match.to}\n${match.ok ? '✓ ' : match.ok === false ? '⚠ ' : ''}${match.text || ''}` : 'Tidak ada perubahan angka di laporan';
+    t.push([td(`${it.def.label}\nSR ${it.srYear} hal. ${it.page}`, { bold: true }), td(ser), td(yoy, { color: it.prev && ((it.yoyAbs > 0) === !!it.def.lowerBetter) ? C.red : C.text }), td(rs), td(mt, { color: match && match.ok ? '00703C' : C.text })]);
+  }
+  s.addTable(t, tableBase({ x: 0.3, y: 1.6, w: 12.75, colW: [2.2, 2.0, 1.7, 3.0, 3.85], fontSize: 10 }));
+  // Grafik metrik utama (yang paling relevan)
+  const main = (ok[0] || rows[0]).it;
+  const ys = Object.keys(main.series).map(Number).sort((a, b) => a - b);
+  s.addChart(pres.charts.BAR, [{ name: main.def.label, labels: ys.map(String), values: ys.map((y) => main.series[y]) }], {
+    x: 0.3, y: 4.75, w: 4.6, h: 2.0, barDir: 'col', chartColors: [C.banner], showValue: true, dataLabelPosition: 'outEnd', dataLabelFontSize: 9, dataLabelFontFace: FONT,
+    catAxisLabelFontSize: 9, catAxisLabelFontFace: FONT, valAxisHidden: true, valGridLine: { style: 'none' }, showLegend: false,
+    showTitle: true, title: `${main.def.label} (SR ${main.srYear})`, titleFontSize: 10, titleFontFace: FONT, titleColor: C.banner
+  });
+  const notes = rows.filter((r) => r.it.restated.length && r.it.restated[0].note).map((r) => `${r.it.def.label}: "${r.it.restated[0].note}"`);
+  if (notes.length) para(s, [{ text: 'Catatan penyajian kembali di SR: ', options: { bold: true } }, { text: notes.join(' ') }], { x: 5.2, y: 4.8, w: 7.85, h: 0.9, fontSize: 11 });
+  manual(s, 'penjelasan penyebab dari fungsi terkait (mis. perubahan cakupan entitas, metode perhitungan, atau insiden).', { x: 5.2, y: notes.length ? 5.8 : 4.8, w: 7.85, h: 0.6 });
+  sourceNote(s, `Source: Sustainability Report PT Pertamina (Persero) ${yrs.join(' & ')}; Sustainalytics ESG Risk Rating Report ${dLong(A.date)} & ${dLong(B.date)}`);
+
+  // Cuplikan halaman SR (SR lama vs SR baru) untuk metrik utama.
+  const oldY = yrs.length > 1 ? yrs[yrs.length - 2] : null, newY = yrs[yrs.length - 1];
+  const needle = (it) => (it.def.special === 'fatalContractor' ? 'Jumlah Insiden pada Pekerja Tetap dan Kontraktor' : (it.rowText || it.def.label));
+  const specFor = (y, page) => (sr.srHash(y) ? { hash: sr.srHash(y), needles: [needle(main)], pageHint: page, fullRow: true } : null);
+  const fakeA = { date: `SR ${oldY}` }, fakeB = { date: `SR ${newY}` };
+  await srEvidenceSlide(pres, `Lampiran Data Pendukung dari SR – ${main.def.label}`, `${c.mei.name}: ${srSentence(main)}`,
+    oldY && main.olderSr ? [specFor(oldY, main.olderSr.page), `SR ${oldY} · hal. ${main.olderSr.page}`] : null, [specFor(newY, main.page), `SR ${newY} · hal. ${main.page}`], onProgress);
+}
+
+async function srEvidenceSlide(pres, heading, caption, left, right, onProgress) {
+  const s = pres.addSlide({ masterName: 'KONTEN' });
+  title(s, heading, { size: 20 });
+  let cap0 = String(caption || '');
+  if (cap0.length > 230) { const cut = cap0.indexOf(';'); cap0 = (cut > 60 && cut < 230 ? cap0.slice(0, cut) : cap0.slice(0, 225)) + ' …'; }
+  para(s, [{ text: cap0 }], { x: 0.8, y: 0.68, w: 11.7, h: 0.75, fontSize: 11, align: 'center' });
+  onProgress && onProgress(heading);
+  const shots = [left, right].filter(Boolean);
+  const boxW = shots.length === 1 ? 12.3 : 6.1, top = 1.85, maxH = 5.1;
+  for (let i = 0; i < shots.length; i++) {
+    const [spec, cap] = shots[i];
+    const x0 = 0.5 + i * 6.25;
+    s.addText(cap, { x: x0, y: top - 0.32, w: boxW, h: 0.28, fontFace: FONT, fontSize: 12, bold: true, color: C.title, margin: 0, isTextBox: true });
+    const im = spec ? await renderEvidence(spec) : null;
+    if (!im) { manual(s, 'PDF SR belum tersimpan di aplikasi atau baris tabel tidak ditemukan. Unggah ulang PDF SR, atau tempel cuplikan halaman di sini.', { x: x0, y: top, w: boxW, h: 1.2 }); continue; }
+    let h = maxH, w = h * im.w / im.h;
+    if (w > boxW) { w = boxW; h = w * im.h / im.w; }
+    s.addImage({ data: im.dataUrl, x: x0 + (boxW - w) / 2, y: top, w, h, altText: cap });
+  }
+}
+
+export async function buildSustainalyticsPpt(P, cmp, onProgress, sr) {
   const [A, B] = susPair(P, cmp);
   if (!B) throw new Error('Belum ada laporan Sustainalytics dengan rincian MEI.');
   if (!A) throw new Error('Perlu minimal dua laporan Sustainalytics untuk membuat Update Skor.');
@@ -308,7 +373,10 @@ export async function buildSustainalyticsPpt(P, cmp, onProgress) {
 
   const changes = indChanges(A, B);
   await susUpdateSlide(pres, P, A, B, changes);
-  for (const c of changes.filter((x) => x.changed.length).slice(0, 4)) susDetailSlide(pres, A, B, c);
+  for (const c of changes.filter((x) => x.changed.length || Math.abs(x.dU) >= 0.05).slice(0, 4)) {
+    if (c.changed.length) susDetailSlide(pres, A, B, c);
+    if (sr && sr.srYears.length) await srSlides(pres, A, B, c, sr, onProgress);
+  }
   susCompareSlide(pres, A, B);
 
   // Lampiran: satu slide per indikator berubah (indikator yang sama di beberapa MEI cukup sekali).
