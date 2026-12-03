@@ -383,3 +383,13 @@ details { margin-top: 6px; } summary { cursor: pointer; color: var(--msci); font
 .cmp-kid.head { font-size: 11.5px; color: var(--text-2); font-weight: 600; }
 .cmp-kids .pad { padding: 8px 14px; }
 @media (max-width: 720px) { .cmp-grp-head, .cmp-kid { grid-template-columns: 1fr; } }
+.ind-hist { font-size: 11px; color: var(--text-2); margin-top: 3px; display: flex; flex-wrap: wrap; gap: 3px; align-items: baseline; }
+.ind-hist .good { color: var(--good); } .ind-hist .bad { color: var(--bad); }
+.cmp-presets { display: inline-flex; gap: 8px; flex-wrap: wrap; margin-right: 6px; }
+.sr-ev { margin: 12px 0 4px; border: 1px solid #C7D2FE; background: #F8FAFF; border-radius: 10px; padding: 10px 12px; }
+.sr-ev-head { font-size: 13px; margin-bottom: 6px; color: var(--navy); }
+.sr-ev-tbl { min-width: 900px; font-size: 12.5px; }
+.sr-ev-tbl .h, .sr-ev-tbl .r { display: grid; grid-template-columns: 1.3fr 1.6fr 1fr 1.6fr 2.2fr; gap: 10px; padding: 6px 4px; border-bottom: 1px solid #E0E7FF; align-items: start; }
+.sr-ev-tbl .h { font-weight: 700; font-size: 11.5px; color: var(--text-2); }
+.sr-ev-tbl .muted { font-size: 11.5px; }
+.warn-t { color: #92400E; }
