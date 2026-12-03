@@ -6,7 +6,9 @@ const MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8,
 
 export function isSustainalyticsReport(pages) {
   const head = (pages[0] || []).join('\n');
-  return /Sustainalytics ESG Risk Rating Report/i.test(head) && /ESG Risk Score|ESG Risk Rating/i.test(head);
+  const head2 = pages.slice(0, 2).map((l) => l.join('\n')).join('\n');
+  return (/Sustainalytics ESG Risk Rating Report/i.test(head) && /ESG Risk Score|ESG Risk Rating/i.test(head))
+    || (/Sustainalytics/i.test(head2) && /ESG Risk (?:Rating|Score)/i.test(head2) && /Material ESG Issue|Last Update|Full Update/i.test(head2));
 }
 
 // Terima "Nov 25, 2026", "November 25 2026", "25 Nov 2026", "25-Nov-2026", "2026-11-25", "25/11/2026".
@@ -183,14 +185,20 @@ export function parseSustainalytics(pages) {
   const sub = /^(.+?)\s{2,}(\S.+?)\s{2,}(COMPREHENSIVE|CORE)/m.exec(p1);
   if (sub) { r.subindustry = clean(sub[1]); r.country = clean(sub[2]); r.reportType = sub[3]; }
 
-  const sc = /ESG Risk Score[\s\S]{0,80}?\n\s*(\d{1,2}\.\d)\b(?:\s+([+-]\d+\.\d))?/.exec(p1);
+  // Skor total: beberapa varian tata letak halaman 1 (label "ESG Risk Score"/"ESG Risk Rating", angka di baris
+  // yang sama atau baris berikutnya, atau angka yang diikuti kategori "… Risk").
+  const sc = /ESG Risk Score[\s\S]{0,80}?\n\s*(\d{1,2}\.\d)\b(?:\s+([+-]\d+\.\d))?/.exec(p1)
+    || /ESG Risk (?:Score|Rating)\b[^\n\d]{0,40}?(\d{1,2}\.\d)\b(?:\s+([+-]\d+\.\d))?/.exec(p1)
+    || /(?:^|\n)\s*(\d{1,2}\.\d)\s*(?:([+-]\d+\.\d)\s*)?(?:\n\s*)?(?:Negligible|Low|Medium|High|Severe) Risk\b/.exec(p1);
   if (sc) { r.score = +sc[1]; if (sc[2]) r.scoreMomentum = +sc[2]; } else warnings.push('ESG risk score tidak terbaca di halaman 1.');
   const cat = /(Negligible|Low|Medium|High|Severe) Risk/.exec(p1);
   r.category = cat ? cat[1] : categoryOfScore(r.score);
-  const head = (pages[0] || []).concat(pages[1] || []);
-  r.fullUpdate = dateAfter(head, /Full Update(?: Date)?:?\s*/i);
-  r.lastUpdate = dateAfter(head, /Last Update[ds]?(?: Date)?:?\s*/i);
-  if (!r.lastUpdate) warnings.push('Tanggal Last Update tidak terbaca. Isi manual agar laporan bisa dibandingkan.');
+  const head = (pages[0] || []).concat(pages[1] || [], pages[2] || []);
+  r.fullUpdate = dateAfter(head, /Full Update(?: Date)?:?\s*/i) || dateAfter(head, /(?:Last )?Full (?:Assessment|Review)(?: Date)?:?\s*/i);
+  r.lastUpdate = dateAfter(head, /Last Update[ds]?(?: Date| On)?:?\s*/i) || dateAfter(head, /(?:Rating|Report|Publication) Date:?\s*/i) || dateAfter(head, /Updated(?: On)?:?\s*/i);
+  if (!r.lastUpdate) warnings.push('Tanggal laporan tidak terbaca. Isi manual agar laporan bisa dibandingkan.');
+  // Laporan sebelum Global Access hanya memuat "Last Update" (tanpa "Full Update"): format lama.
+  r.legacyFormat = !r.fullUpdate && !/Full Update/i.test(head.join('\n'));
 
   const rank = (label) => {
     const m = new RegExp(label + '\\s+(\\d+)\\/(\\d+)\\s+(\\d+)(?:st|nd|rd|th)').exec(p1);
