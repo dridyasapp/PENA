@@ -49,6 +49,18 @@ function reclassify(P, provider) {
     }
   }
   // Penuh bila tanggal laporan = tanggal full update / rating action; selain itu parsial.
+  // Jenis yang diatur pengguna di Repositori Dokumen menang atas hasil baca otomatis.
+  const own = P.snapshots.filter((x) => x.provider === provider && x.origin === 'report');
+  for (const s of own) {
+    if (s.kindOverride === 'full') s.base = s.date;
+    else if (s.kindOverride === 'legacy') s.base = 'legacy';
+    else if (s.kindOverride === 'partial') {
+      // Pasangkan ke full update terakhir sebelum tanggal laporan ini.
+      const f = own.filter((x) => x !== s && x.date < s.date && (x.kindOverride === 'full' || (x.kindOverride == null && x.base === x.date))).map((x) => x.date).sort().pop();
+      const okBase = /^\d{4}-\d{2}-\d{2}$/.test(s.base || '') && s.base < s.date;
+      s.base = f && (!okBase || f > s.base) ? f : okBase ? s.base : 'unknown-full';
+    }
+  }
   // Laporan format lama (sebelum Global Access) tidak menyebut full update: jenisnya "format lama".
   for (const s of P.snapshots) if (s.provider === provider) s.kind = s.base === 'legacy' ? 'legacy' : s.date === s.base ? 'full' : 'partial';
 }
@@ -219,6 +231,34 @@ export function changeLog(P) {
     for (let i = 1; i < l.length; i++) for (const d of diffSnapshots(l[i - 1], l[i])) rows.push(Object.assign({ provider: prov, fromDate: l[i - 1].date, toDate: l[i].date, kind: l[i].kind }, d));
   }
   return rows;
+}
+
+/** Snapshot laporan asli milik satu dokumen. */
+export function snapshotOfDoc(P, hash) {
+  return (P.snapshots || []).find((x) => x.doc === hash && x.origin === 'report') || null;
+}
+
+/** Atur jenis laporan secara manual: 'full' | 'partial' | 'legacy' | null (otomatis). */
+export function setSnapshotKind(P, hash, kind) {
+  const s = snapshotOfDoc(P, hash);
+  if (!s) return null;
+  if (kind) s.kindOverride = kind; else { delete s.kindOverride; if (s.autoBase !== undefined) { s.base = s.autoBase; delete s.autoBase; } }
+  if (kind && s.autoBase === undefined) s.autoBase = s.base;
+  reclassify(P, s.provider);
+  return s;
+}
+
+/** Ubah tanggal laporan (bila salah baca). Hasil: snapshot, atau null bila tanggal sudah dipakai laporan lain. */
+export function setSnapshotDate(P, hash, date) {
+  const s = snapshotOfDoc(P, hash);
+  if (!s || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+  if (P.snapshots.some((x) => x !== s && x.provider === s.provider && x.date === date && x.origin !== 'momentum')) return null;
+  P.snapshots = P.snapshots.filter((x) => !(x.provider === s.provider && x.date === date && x.origin === 'momentum'));
+  const wasFull = s.base === s.date;
+  s.date = date; s.id = `${s.provider === 'msci' ? 'msci' : 'sus'}:${date}`;
+  if (wasFull && s.base !== 'legacy') s.base = date;
+  reclassify(P, s.provider);
+  return s;
 }
 
 /** Hapus snapshot milik satu dokumen. */
