@@ -65,11 +65,22 @@ Repo public aman dipakai karena:
 
 Setiap laporan PDF disimpan sebagai snapshot; laporan baru tidak menimpa laporan lama.
 
-- **Sustainalytics:** laporan dengan tanggal *full update* yang sama tetapi *last update* lebih baru dianggap **parsial**.
-- **MSCI:** laporan dengan *rating action* yang sama tetapi *last report update* lebih baru dianggap **parsial**. Kolom *prior* dan *last rating action* pada tabel drill-down ikut tersimpan sebagai snapshot.
+- **Sustainalytics:** laporan yang *Last Update*-nya lebih baru dari *Full Update Date* dianggap **parsial**. Laporan apa pun yang memuat Last Update dibandingkan dengan laporan Last Update sebelumnya.
+- **MSCI:** laporan yang *last report update*-nya lebih baru dari *rating action* dianggap **parsial**. Kolom *prior* dan *last rating action* pada tabel drill-down ikut tersimpan sebagai snapshot.
+- Bila tanggal Last Update tidak terbaca, aplikasi meminta tanggal diisi manual.
 - Kartu **Riwayat Pembaruan** di tab Sustainalytics dan MSCI menampilkan linimasa (● penuh, ○ parsial) dan daftar perubahan antara dua laporan yang dipilih.
 - Setelah unggah, aplikasi menampilkan ringkasan, misalnya "Pembaruan parsial 23 Nov 2026 · 17 perubahan".
 - Excel memuat sheet **Log Perubahan** untuk semua pasangan laporan berurutan.
+
+## PPT Update Skor otomatis
+
+Di kartu **Riwayat Pembaruan** (tab Sustainalytics dan MSCI) ada tombol **Unduh PPT Update Skor**. PPT disusun dari dua laporan yang dipilih di "Dari" dan "Ke", mengikuti format deck tim (logo Danantara dan Pertamina, font Tw Cen MT).
+
+- **Sustainalytics:** cover, update skor (grafik riwayat, tabel MEI, poin per indikator), detail per MEI yang berubah, perbandingan antar report, dan lampiran screenshot halaman indikator (laporan lama vs baru).
+- **MSCI:** cover, update skor (tabel rating, IAS, WAKIS, pillar, key issue, alasan), dan lampiran screenshot baris yang berubah.
+- Kotak kuning **"Isi manual"** menandai penjelasan yang perlu dilengkapi tim.
+- Screenshot memakai PDF laporan yang disimpan di browser saat diunggah. PDF tidak ikut di Save All Data; di laptop lain, unggah ulang PDF laporan agar lampiran terisi.
+- Library: PptxGenJS 4.0.1 (MIT) di `vendor/pptxgenjs`. Logo di `assets/`.
 
 ## Sumber rekomendasi
 

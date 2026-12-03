@@ -1,0 +1,15 @@
+PENA – Pembaruan v2.4.6 (dipasang di atas v2.4.5)
+
+PPT Update Skor otomatis
+- Tombol "Unduh PPT Update Skor" di kartu Riwayat Pembaruan (tab Sustainalytics dan MSCI).
+  PPT disusun dari dua laporan yang dipilih di "Dari" dan "Ke".
+- Format mengikuti deck tim: logo Danantara dan Pertamina, font Tw Cen MT, pertamina.com.
+- Sustainalytics: cover, update skor, detail per MEI, perbandingan report, lampiran screenshot.
+- MSCI: cover, update skor (tabel + alasan per key issue), lampiran screenshot.
+- Kotak kuning "Isi manual" = bagian yang perlu dilengkapi tim.
+- Laporan Sustainalytics kini juga dibaca: FY dan Source per indikator.
+
+Folder baru: vendor/pptxgenjs, assets (logo dan gambar cover).
+
+Setelah pasang: hapus lalu unggah ulang PDF laporan Sustainalytics dan MSCI, agar PDF
+tersimpan di browser untuk screenshot lampiran.
