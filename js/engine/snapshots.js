@@ -15,9 +15,10 @@ function compactSus(r) {
     exposure: r.exposure ? r.exposure.score : null,
     management: r.management ? r.management.score : null,
     dataFY: r.dataFY ?? null,
+    rank: r.rank || null,
     meis: (r.meis || []).map((m) => ({
-      name: m.name, exposure: m.exposure, management: m.management, unmanaged: m.unmanaged,
-      indicators: (m.indicators || []).map((i) => ({ code: i.code || '', name: i.name, raw: i.raw, weight: i.weight })),
+      name: m.name, exposure: m.exposure, management: m.management, unmanaged: m.unmanaged, unmanagedCat: m.unmanagedCat || null, contribution: m.contribution ?? null, page: m.page ?? null,
+      indicators: (m.indicators || []).map((i) => ({ code: i.code || '', name: i.name, raw: i.raw, weight: i.weight, reason: i.reason || '', fy: i.fy ?? null, source: i.source || null, metrics: i.metrics || [], detailPage: i.detailPage ?? null })),
       events: (m.riskEvents || []).filter((e) => e.category && e.category !== 'None').map((e) => ({ name: e.name, category: e.category }))
     }))
   };
