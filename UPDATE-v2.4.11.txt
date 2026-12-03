@@ -1,0 +1,9 @@
+PENA v2.4.11 — Jenis dan tanggal laporan Sustainalytics bisa diubah manual
+
+Salin file-file di zip ini ke repo (timpa yang lama), lalu commit & push.
+
+Pengaturan → Repositori Dokumen → Daftar Dokumen Terunggah, untuk setiap laporan Sustainalytics:
+- Kolom Kategori: pilihan jenis laporan — Otomatis (hasil baca) / Full update / Parsial / Format lama.
+- Kolom Tgl. Laporan: tanggal bisa diubah bila salah baca.
+Perubahan langsung dipakai di Riwayat Pembaruan, pembanding, Dashboard, dan PPT.
+Pilih "Otomatis" untuk kembali ke hasil baca aplikasi.
