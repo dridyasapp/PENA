@@ -16,6 +16,7 @@ function compactSus(r) {
     management: r.management ? r.management.score : null,
     dataFY: r.dataFY ?? null,
     rank: r.rank || null,
+    exposureMetrics: r.exposureMetrics || [],
     meis: (r.meis || []).map((m) => ({
       name: m.name, exposure: m.exposure, management: m.management, unmanaged: m.unmanaged, unmanagedCat: m.unmanagedCat || null, contribution: m.contribution ?? null, page: m.page ?? null,
       indicators: (m.indicators || []).map((i) => ({ code: i.code || '', name: i.name, raw: i.raw, weight: i.weight, reason: i.reason || '', fy: i.fy ?? null, source: i.source || null, metrics: i.metrics || [], detailPage: i.detailPage ?? null })),
@@ -37,6 +38,16 @@ function compactMsci(col, r, withSubsIdx) {
 
 /** Tetapkan jenis (penuh/parsial) ulang untuk semua snapshot satu lembaga. */
 function reclassify(P, provider) {
+  // Laporan yang tanggal full update-nya tidak terbaca tercatat base = tanggalnya sendiri; perbaiki
+  // memakai full update laporan lain dari edisi yang sama.
+  if (provider === 'sustainalytics') {
+    const reps = P.snapshots.filter((x) => x.provider === provider && x.origin === 'report' && x.base && x.base !== 'momentum');
+    for (const s of reps) {
+      if (s.base !== s.date) continue;
+      const fixed = reps.filter((x) => x !== s && x.base !== x.date && x.base < s.date && (s.editionYear == null || x.editionYear === s.editionYear)).map((x) => x.base).sort().pop();
+      if (fixed) s.base = fixed;
+    }
+  }
   // Penuh bila tanggal laporan = tanggal full update / rating action; selain itu parsial.
   for (const s of P.snapshots) if (s.provider === provider) s.kind = s.date === s.base ? 'full' : 'partial';
 }
@@ -137,6 +148,10 @@ export function diffSnapshots(a, b) {
         if (q) push(out, 'Indikator', `${i.code ? i.code + ' ' : ''}${i.name}`, q.raw, i.raw, { group: m.name });
         else out.push({ area: 'Indikator', item: `${i.code ? i.code + ' ' : ''}${i.name}`, from: null, to: i.raw, delta: null, dir: 'info', group: `${m.name} · indikator baru` });
       }
+      for (const x of (b.exposureMetrics || []).filter((e) => e.mei === m.name)) {
+        const px = (a.exposureMetrics || []).find((e) => e.metric === x.metric);
+        if (px && px.value !== x.value) out.push({ area: 'Data exposure', item: `${x.metric} FY${x.fy || ''}`, from: px.value, to: x.value, delta: null, dir: 'info', group: m.name });
+      }
       const ae = new Map((p.events || []).map((e) => [e.name, e.category]));
       for (const e of m.events || []) if (ae.get(e.name) !== e.category) push(out, 'Insiden', e.name, ae.get(e.name) || 'None', e.category, { dir: 'worse', group: m.name });
       for (const [n, c] of ae) if (!(m.events || []).some((e) => e.name === n)) push(out, 'Insiden', n, c, 'None', { dir: 'better', group: m.name });
@@ -200,4 +215,27 @@ export function seedSnapshots(P) {
   }
   reclassify(P, 'sustainalytics'); reclassify(P, 'msci');
   return true;
+}
+
+/** Rapikan klasifikasi snapshot yang tersimpan (dipanggil saat aplikasi dibuka). */
+export function normalizeSnapshots(P) {
+  if (!Array.isArray(P.snapshots)) return;
+  reclassify(P, 'sustainalytics'); reclassify(P, 'msci');
+}
+
+/**
+ * Pasangan pembanding cepat.
+ *  prev     : laporan tepat sebelum "Ke"
+ *  full     : full update terakhir sebelum "Ke" (mis. full update tahun lalu)
+ *  fullfull : dua full update terakhir
+ */
+export function presetPair(P, provider, mode, toId) {
+  const l = listSnapshots(P, provider);
+  if (!l.length) return null;
+  const B = l.find((x) => x.id === toId) || l[l.length - 1];
+  const before = l.filter((x) => x.date < B.date);
+  if (mode === 'prev') return before.length ? { a: before[before.length - 1].id, b: B.id } : null;
+  if (mode === 'full') { const f = before.filter((x) => x.kind === 'full').pop(); return f ? { a: f.id, b: B.id } : null; }
+  if (mode === 'fullfull') { const f = l.filter((x) => x.kind === 'full'); return f.length >= 2 ? { a: f[f.length - 2].id, b: f[f.length - 1].id } : null; }
+  return null;
 }
