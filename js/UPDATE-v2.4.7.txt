@@ -1,0 +1,23 @@
+PENA v2.4.7 — Pembanding per update parsial & analisa SR
+
+Salin file-file ini ke repo (timpa yang lama), lalu commit & push:
+  index.html
+  css/app.css
+  js/app.js
+  js/ppt.js
+  js/excel.js
+  js/engine/snapshots.js
+  js/engine/sr-metrics.js   (baru)
+  js/parsers/sustainalytics.js
+  js/parsers/detect.js
+
+Perubahan:
+1. Label Penuh/Parsial diperbaiki: laporan parsial yang sebelumnya terbaca "Penuh" kini dikoreksi otomatis saat aplikasi dibuka.
+2. Kartu Perbandingan: tombol cepat "vs update sebelumnya", "vs full update terakhir", "full vs full"; tanggal Dari/Ke tetap bisa diatur manual.
+3. Rincian indikator: panah naik/turun mengikuti pasangan pembanding, plus riwayat skor indikator di setiap laporan.
+4. Analisa SR: nilai absolut, % perubahan YoY, deteksi data penyajian kembali (SR baru vs SR lama), dan pencocokan dengan perubahan di lembaga rating.
+5. PPT: slide data pendukung SR (tabel, grafik, catatan penyajian kembali) dan lampiran cuplikan halaman SR lama/baru.
+
+Setelah update:
+- Unggah ulang PDF SR 2024 dan SR 2025 agar cuplikan halaman bisa dibuat.
+- Unggah PDF Sustainalytics full update (mis. 30 Des 2025) agar "vs full update terakhir" aktif.
