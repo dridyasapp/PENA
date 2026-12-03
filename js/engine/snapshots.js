@@ -41,7 +41,7 @@ function reclassify(P, provider) {
   // Laporan yang tanggal full update-nya tidak terbaca tercatat base = tanggalnya sendiri; perbaiki
   // memakai full update laporan lain dari edisi yang sama.
   if (provider === 'sustainalytics') {
-    const reps = P.snapshots.filter((x) => x.provider === provider && x.origin === 'report' && x.base && x.base !== 'momentum');
+    const reps = P.snapshots.filter((x) => x.provider === provider && x.origin === 'report' && x.base && x.base !== 'momentum' && x.base !== 'legacy');
     for (const s of reps) {
       if (s.base !== s.date) continue;
       const fixed = reps.filter((x) => x !== s && x.base !== x.date && x.base < s.date && (s.editionYear == null || x.editionYear === s.editionYear)).map((x) => x.base).sort().pop();
@@ -49,7 +49,8 @@ function reclassify(P, provider) {
     }
   }
   // Penuh bila tanggal laporan = tanggal full update / rating action; selain itu parsial.
-  for (const s of P.snapshots) if (s.provider === provider) s.kind = s.date === s.base ? 'full' : 'partial';
+  // Laporan format lama (sebelum Global Access) tidak menyebut full update: jenisnya "format lama".
+  for (const s of P.snapshots) if (s.provider === provider) s.kind = s.base === 'legacy' ? 'legacy' : s.date === s.base ? 'full' : 'partial';
 }
 
 function upsert(P, snap) {
@@ -58,6 +59,12 @@ function upsert(P, snap) {
     const old = P.snapshots[i];
     // Snapshot dari laporan asli tidak ditimpa oleh data kolom laporan lain.
     if (old.origin === 'report' && snap.origin !== 'report') return { snap: old, added: false };
+    // Laporan untuk tanggal yang sama tanpa rincian tidak menghapus rincian yang sudah ada.
+    if (hasDetail(old) && !hasDetail(Object.assign({}, old, snap))) {
+      const keep = { meis: old.meis, keyIssues: old.keyIssues, subs: old.subs, exposureMetrics: old.exposureMetrics };
+      P.snapshots[i] = Object.assign({}, old, snap, Object.fromEntries(Object.entries(keep).filter(([, v]) => v != null)));
+      return { snap: P.snapshots[i], added: false };
+    }
     // Laporan lebih baru untuk tanggal yang sama tetap mengganti isi (mis. revisi teks).
     P.snapshots[i] = Object.assign({}, old, snap);
     return { snap: P.snapshots[i], added: false };
@@ -73,7 +80,7 @@ export function addSnapshots(P, r, meta = {}) {
   if (r.type === 'sustainalytics') {
     const date = r.lastUpdate || r.fullUpdate;
     if (!date) return null;
-    const res = upsert(P, Object.assign({ id: `sus:${date}`, provider: 'sustainalytics', date, base: r.fullUpdate || date, editionYear: r.editionYear, origin: 'report', doc: meta.hash || null, name: meta.name || '' }, compactSus(r)));
+    const res = upsert(P, Object.assign({ id: `sus:${date}`, provider: 'sustainalytics', date, base: r.fullUpdate || (r.legacyFormat ? 'legacy' : date), editionYear: r.editionYear, origin: 'report', doc: meta.hash || null, name: meta.name || '' }, compactSus(r)));
     main = res.snap; added = res.added;
     // Momentum di laporan memuat skor ~12 bulan sebelumnya; simpan sebagai titik riwayat (tanpa rincian MEI).
     for (const h of r.history || []) {
@@ -105,10 +112,34 @@ export function listSnapshots(P, provider) {
   return (P.snapshots || []).filter((s) => s.provider === provider).sort((a, b) => a.date.localeCompare(b.date));
 }
 
-/** Snapshot pembanding bawaan: laporan terbaru vs laporan tepat sebelumnya. */
+/** Laporan yang punya rincian (MEI / key issue) dan bukan titik Momentum: bisa dibandingkan per indikator. */
+export function hasDetail(x) {
+  if (!x || x.origin === 'momentum') return false;
+  return x.provider === 'msci' ? (x.keyIssues || []).length > 0 : (x.meis || []).length > 0;
+}
+
+/**
+ * Pasangan pembanding. "Ke" selalu laporan terbaru yang punya rincian.
+ *  full : vs full update / rating action terakhir sebelum "Ke" (bila "Ke" sendiri full update: full update sebelumnya)
+ *  prev : vs laporan dengan rincian tepat sebelum "Ke" (antar-parsial)
+ * Hasil: { a, b, mode, can: { full, prev } }
+ */
+export function comparePair(P, provider, mode) {
+  const l = listSnapshots(P, provider).filter(hasDetail);
+  const B = l[l.length - 1] || null;
+  const before = B ? l.filter((x) => x.date < B.date) : [];
+  const full = before.filter((x) => x.kind === 'full').pop() || null;
+  const prev = before[before.length - 1] || null;
+  const can = { full: !!full, prev: !!prev };
+  const m = mode === 'prev' ? 'prev' : mode === 'full' ? 'full' : (full ? 'full' : 'prev');
+  const A = m === 'full' ? full : prev;
+  return { a: A, b: B, mode: m, can, full, prev };
+}
+
+/** Snapshot pembanding bawaan (lihat comparePair). */
 export function defaultPair(P, provider) {
-  const l = listSnapshots(P, provider);
-  return l.length >= 2 ? [l[l.length - 2], l[l.length - 1]] : [null, l[l.length - 1] || null];
+  const r = comparePair(P, provider);
+  return [r.a, r.b];
 }
 
 function push(out, area, item, from, to, opts = {}) {
@@ -184,7 +215,7 @@ export function diffSnapshots(a, b) {
 export function changeLog(P) {
   const rows = [];
   for (const prov of ['sustainalytics', 'msci']) {
-    const l = listSnapshots(P, prov);
+    const l = listSnapshots(P, prov).filter(hasDetail);
     for (let i = 1; i < l.length; i++) for (const d of diffSnapshots(l[i - 1], l[i])) rows.push(Object.assign({ provider: prov, fromDate: l[i - 1].date, toDate: l[i].date, kind: l[i].kind }, d));
   }
   return rows;
