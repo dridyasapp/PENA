@@ -4,9 +4,9 @@
 // Semua angka diambil dari snapshot laporan yang sudah dianalisis aplikasi. Bagian yang tidak bisa dibuat
 // otomatis ditandai kotak kuning "Isi manual". Lampiran berisi screenshot halaman laporan lama vs baru.
 
-import { listSnapshots, diffSnapshots, defaultPair } from './engine/snapshots.js?v=2.4.7';
+import { listSnapshots, diffSnapshots, defaultPair } from './engine/snapshots.js?v=2.4.10';
 import { renderEvidence, closeEvidenceDocs } from './evidence.js?v=2.4.6';
-import { fmtN, fmtPct, srSentence } from './engine/sr-metrics.js?v=2.4.7';
+import { fmtN, fmtPct, srSentence } from './engine/sr-metrics.js?v=2.4.8';
 
 const FONT = 'Tw Cen MT';
 const C = { title: '002060', head: '003B4F', banner: '084A74', text: '000000', muted: '595959', red: 'C00000', green: '00B050', line: 'BFBFBF', light: 'EEF3F8', manualFill: 'FFF2A8', manualLine: 'B58900', manualText: '5C4400', hl: 'FFFF00' };
@@ -394,7 +394,7 @@ export async function buildSustainalyticsPpt(P, cmp, onProgress, sr) {
     }
   }
   closeEvidenceDocs();
-  return { pres, fileName: `Update_Skor_Sustainalytics_${B.date}.pptx` };
+  return { pres, fileName: `Update_Skor_Sustainalytics_${A.date}_ke_${B.date}.pptx` };
 }
 
 // ---------------------------------------------------------------- MSCI
@@ -528,5 +528,5 @@ export async function buildMsciPpt(P, cmp, ind, onProgress) {
     }
   }
   closeEvidenceDocs();
-  return { pres, fileName: `Update_Skor_MSCI_${B.date}.pptx` };
+  return { pres, fileName: `Update_Skor_MSCI_${A.date}_ke_${B.date}.pptx` };
 }

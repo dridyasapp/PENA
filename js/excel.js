@@ -1,6 +1,6 @@
 // js/excel.js — Ekspor Laporan Excel Lengkap (Ringkasan, Grafik Gap PNG, & Longlist Detail Tracker + PIC)
-import { gapList } from './model.js?v=2.4.5';
-import { changeLog } from './engine/snapshots.js?v=2.4.7';
+import { gapList } from './model.js?v=2.4.10';
+import { changeLog } from './engine/snapshots.js?v=2.4.10';
 
 function renderAspectChartPng(susList, msciList) {
   const aspects = ['Kebijakan', 'Program', 'Implementasi', 'Pengungkapan'];
@@ -167,7 +167,7 @@ export async function exportExcel(P, extra = {}) {
   wsLog.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F172A' } };
   const DIR = { better: 'Membaik', worse: 'Memburuk', info: 'Berubah' };
   for (const r of changeLog(P).reverse()) {
-    const row = wsLog.addRow({ provider: r.provider === 'msci' ? 'MSCI' : 'Sustainalytics', from: r.fromDate, to: r.toDate, kind: r.kind === 'partial' ? 'Parsial' : 'Penuh', area: r.area, item: r.item, group: r.group || '', a: r.from, b: r.to, delta: r.delta, dir: DIR[r.dir] });
+    const row = wsLog.addRow({ provider: r.provider === 'msci' ? 'MSCI' : 'Sustainalytics', from: r.fromDate, to: r.toDate, kind: r.kind === 'partial' ? 'Parsial' : r.kind === 'legacy' ? 'Format lama' : 'Penuh', area: r.area, item: r.item, group: r.group || '', a: r.from, b: r.to, delta: r.delta, dir: DIR[r.dir] });
     if (r.dir !== 'info') row.getCell('dir').font = { color: { argb: r.dir === 'better' ? 'FF047857' : 'FFB91C1C' }, bold: true };
   }
   wsLog.views = [{ state: 'frozen', ySplit: 1 }];

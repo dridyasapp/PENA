@@ -1,5 +1,5 @@
 // js/longlist.js — Deteksi Otomatis Longlist dari Laporan Rating, Klasifikasi Akurat, & Tab Detail Editor per Indikator
-import { susModel, msciModel, recommendationFor, msciRec } from './model.js?v=2.4.5';
+import { susModel, msciModel, recommendationFor, msciRec } from './model.js?v=2.4.10';
 import { MSCI_SUB_CATALOG } from './data/dictionary.js?v=2.4.5';
 import { msciSubFollowUp, matchCatalog, subAction } from './engine/msci-sub.js?v=2.4.5';
 
@@ -96,7 +96,11 @@ export function buildSusLonglist(P) {
           status: tr.status || 'Belum Mulai',
           note: tr.note || '',
           edited: !!(tr.aspect || tr.practice != null || tr.action != null || tr.pic),
-          potential: ind.potential
+          potential: ind.potential,
+          score: tr.score ?? null,
+          confirmed: ind.confirmed ?? null,
+          impact: ind.source === 'tindak lanjut' ? ind.impactOpt : null,
+          ovKey: `sus§${m.name}|${ind.name}`
         });
       }
     }
@@ -145,6 +149,7 @@ export function buildMsciLonglist(P) {
       provider: 'MSCI',
       code: 'MSCI',
       group: sub.theme ? `${sub.keyIssue} · ${sub.theme}` : sub.keyIssue,
+      kiName: parentKi ? parentKi.name : null, kiScore: parentKi ? parentKi.score : null,
       name: sub.name,
       weight: sub.weight != null ? sub.weight : (parentKi ? parentKi.weight : null),
       score: sub.score,
@@ -187,6 +192,7 @@ export function buildMsciLonglist(P) {
           code: 'MSCI',
           group: baseKiName,
           name: c.name,
+          kiName: k.name, kiScore: k.score,
           weight: k.weight,
           score: k.score,
           deduction: null,
@@ -215,6 +221,7 @@ export function buildMsciLonglist(P) {
         code: 'MSCI',
         group: baseKiName,
         name: k.name,
+        kiName: k.name, kiScore: k.score,
         weight: k.weight,
         score: k.score,
         deduction: null,
@@ -364,6 +371,7 @@ function renderIndicatorDetailPage(P, list, idx) {
           ${PROGRESS_OPTIONS.map((opt) => `<option value="${esc(opt)}" ${item.status === opt ? 'selected' : ''}>${esc(opt)}</option>`).join('')}
         </select>
       </div>
+      ${scoreField(P, item)}
       <div class="editor-field">
         <label for="ed-pic">Fungsi Terkait / PIC (Pemetaan Awal)</label>
         <input id="ed-pic" type="text" placeholder="Contoh: HSSE, Corporate Secretary, Compliance, Sustainability..." value="${esc(item.pic)}" data-bind="ind-pic" data-key="${esc(item.id)}">
@@ -389,6 +397,30 @@ function renderIndicatorDetailPage(P, list, idx) {
   </section>`;
 }
 
+// Skor setelah tindak lanjut: dipakai Dashboard sebagai angka pasti (bukan simulasi).
+function scoreField(P, item) {
+  if (item.provider === 'Sustainalytics') {
+    const v = item.score ?? '';
+    const info = item.confirmed != null
+      ? `<span class="good b">Dipakai di Dashboard.</span> Dampak ke ESG Risk Score: <b>${signed(item.impact || 0, 2)}</b>.`
+      : v !== '' ? 'Laporan rating sudah memuat skor ini atau lebih baik; isian tidak dipakai lagi.'
+        : 'Isi bila tindak lanjut sudah terlaksana. Kosongkan bila belum.';
+    return `<div class="editor-field">
+        <label for="ed-score">Skor Indikator Setelah Tindak Lanjut (0–100)</label>
+        <input id="ed-score" type="number" min="0" max="100" step="5" placeholder="Skor laporan: ${item.raw}" value="${esc(String(v))}" data-bind="track-score" data-key="${esc(item.id)}" data-ov="${esc(item.ovKey)}">
+        <div class="muted small" style="margin-top:4px">${info}</div>
+      </div>`;
+  }
+  if (!item.kiName) return '';
+  const id = `msci-ki::${item.kiName}`, tr = getTrack(P, id), v = tr.score ?? '';
+  const used = v !== '' && +v > +item.kiScore;
+  return `<div class="editor-field">
+      <label for="ed-score">Skor Key Issue ${esc(item.kiName)} Setelah Tindak Lanjut (0–10)</label>
+      <input id="ed-score" type="number" min="0" max="10" step="0.1" placeholder="Skor laporan: ${item.kiScore ?? '–'}" value="${esc(String(v))}" data-bind="track-score" data-key="${esc(id)}" data-ov="${esc(`msci§${item.kiName}`)}">
+      <div class="muted small" style="margin-top:4px">${used ? '<span class="good b">Dipakai di Dashboard</span> untuk WAKIS dan IAS indikatif.' : v !== '' ? 'Laporan sudah memuat skor ini atau lebih baik; isian tidak dipakai lagi.' : 'Berlaku untuk seluruh key issue. Isi bila tindak lanjut sudah terlaksana.'}</div>
+    </div>`;
+}
+
 function progressCell(P, id) {
   const tr = getTrack(P, id);
   const st = tr.status || 'Belum Mulai';
@@ -412,7 +444,7 @@ function renderSusTable(P, list) {
       <span><span class="pill ${ASPECT_BADGE[g.aspect]}">${esc(g.aspect)}</span>${g.aspectEdited ? '<span class="edited-tag">edit</span>' : ''}</span>
       <span><button type="button" class="linkbtn b" data-act="open-ind-detail" data-v="${esc(g.id)}">${esc(g.code !== '–' ? `${g.code} · ` : '')}${esc(g.name)}</button><br><span class="muted small">${esc(g.group)}${g.pic ? ` · PIC: <b>${esc(g.pic)}</b>` : ''}</span></span>
       <div class="score-cell">
-        <div class="score-top"><span class="num b">${g.raw}</span><span class="muted small">${g.weight != null ? `(${g.weight}%)` : ''}</span></div>
+        <div class="score-top"><span class="num b">${g.raw}</span>${g.confirmed != null ? ` <span class="conf-v" title="Skor setelah tindak lanjut">→ ${g.confirmed} ✓</span>` : ''}<span class="muted small">${g.weight != null ? `(${g.weight}%)` : ''}</span></div>
         <div class="bar-track"><div class="bar-fill ${tier}" style="width:${rawPct}%"></div></div>
       </div>
       <span class="m small">${esc(g.practice)}</span>

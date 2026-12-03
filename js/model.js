@@ -1,5 +1,5 @@
 // Turunan data untuk tampilan dan Excel: edisi terurut, proyeksi, cek huruf, dan daftar prioritas.
-import { project, scoreCategory } from './engine/sustainalytics.js?v=2.4';
+import { project, scoreCategory } from './engine/sustainalytics.js?v=2.4.8';
 import { buildSignals, pickSr, msciSrSignals } from './engine/signals.js?v=2.4';
 import { checkAction, indication, letterFromIas, minScoreOf, letterIndex, iasPerPoint } from './engine/msci.js?v=2.4';
 import { SUS_IND, MSCI_REC, genericRecommendation } from './data/dictionary.js?v=2.4.5';
@@ -16,13 +16,39 @@ export function latestFullSus(p) {
   return list[list.length - 1] || null;
 }
 
+/**
+ * Skor indikator setelah tindak lanjut yang diisi di Prioritas Aksi (bukan simulasi).
+ * Diabaikan bila laporan rating yang lebih baru sudah memuat skor yang sama atau lebih baik.
+ */
+export function confirmedSus(p, latest) {
+  const out = {}, T = p.actionTracker || {};
+  for (const m of latest.meis || []) for (const i of m.indicators || []) {
+    const tr = T[`sus::${i.code || i.name}::${m.name}`];
+    if (!tr || tr.score == null || tr.score === '') continue;
+    if (+tr.score === i.raw || (i.raw > +tr.score)) continue;
+    out[`${m.name}|${i.name}`] = +tr.score;
+  }
+  return out;
+}
+
+/** Skor key issue MSCI setelah tindak lanjut (Prioritas Aksi). */
+export function confirmedMsci(p, keyIssues) {
+  const out = {}, T = p.actionTracker || {};
+  for (const k of keyIssues || []) {
+    const tr = T[`msci-ki::${k.name}`];
+    if (!tr || tr.score == null || tr.score === '' || +tr.score <= +k.score) continue;
+    out[k.name] = +tr.score;
+  }
+  return out;
+}
+
 export function susModel(p) {
   const eds = susEditions(p);
   const latest = latestFullSus(p);
   if (!latest) return { eds, latest: null };
   const { latest: sr, previous: srPrev } = pickSr(p.sr, latest.dataFY);
   const signals = buildSignals(latest, sr, srPrev);
-  const proj = project(latest, signals, p.overrides.sus || {});
+  const proj = project(latest, signals, p.overrides.sus || {}, confirmedSus(p, latest));
   const targetYear = latest.editionYear + 1;
   const hasProjection = !!sr || proj.changed;
   const prev = eds.filter((e) => e.editionYear < latest.editionYear).pop() || null;
@@ -38,11 +64,13 @@ export function msciModel(p) {
   const latest = actions[actions.length - 1] || null;
   const prev = actions[actions.length - 2] || null;
   const latestUpdate = updates.filter((u) => !latest || u.date >= latest.date).pop() || null;
-  const ind = latestUpdate ? indication(latestUpdate, latest, p.overrides.msci || {}) : null;
+  const conf = latestUpdate ? confirmedMsci(p, latestUpdate.keyIssues) : {};
+  const ind = latestUpdate ? indication(latestUpdate, latest, Object.assign({}, p.overrides.msci || {}, conf)) : null;
+  if (ind) { const ov = p.overrides.msci || {}; ind.confirmed = conf; ind.hasConfirmed = Object.keys(conf).length > 0; ind.hasSim = Object.keys(ov).some((k) => ov[k] !== '' && ov[k] != null && !(k in conf)); }
   const srYears = years(p.sr);
   const srNew = latest && latest.dataFY ? srYears.filter((y) => y > latest.dataFY).pop() : null;
   const srSignals = srNew ? msciSrSignals(p.sr[srNew]) : {};
-  return { actions, updates, checks, latest, prev, latestUpdate, ind, eds: actions, srNew, srSignals };
+  return { actions, updates, checks, latest, prev, latestUpdate, ind, conf, eds: actions, srNew, srSignals };
 }
 
 /** Simpan snapshot proyeksi agar bisa dibandingkan saat rating resmi keluar. */
@@ -161,7 +189,7 @@ export { scoreCategory };
  */
 export function resolveSusPartial(p, r) {
   const eds = Object.values(p.sus || {}).filter((e) => e && !e.summaryOnly && e.fullUpdate);
-  if (!r.fullUpdate && r.lastUpdate) {
+  if (!r.fullUpdate && r.lastUpdate && !r.legacyFormat) {
     const base = eds.filter((e) => e.fullUpdate <= r.lastUpdate).sort((a, b) => a.fullUpdate.localeCompare(b.fullUpdate)).pop();
     if (base) {
       r.fullUpdate = base.fullUpdate;
