@@ -1,0 +1,13 @@
+PENA v2.4.12 — Grafik rapi, pembanding Dari/Ke per tanggal, baris indikator dirapikan
+
+Salin file-file di zip ini ke repo (timpa yang lama), lalu commit & push.
+
+1. Grafik Tren Rating: keterangan sumbu X dipendekkan (bulan + "full update"/"parsial"/"riwayat"),
+   label proyeksi tidak lagi menimpa garis, label kategori dipindah ke pojok kanan atas.
+2. Riwayat Pembaruan: dropdown Dari → Ke. Semua laporan urut waktu, dikelompokkan per
+   full update (mis. "Rating 2025 · full update 30 Des 2025") beserta parsialnya. Laporan baru
+   otomatis masuk ke posisinya di timeline. Bawaan: laporan terbaru vs full update terakhir
+   (bila belum diunggah: vs laporan sebelumnya). Laporan "skor saja" tampil tetapi tidak bisa dipilih.
+3. Rincian indikator: kolom rata atas, skor + kategori + perubahan dalam satu blok,
+   teks panjang dipotong 3 baris (lengkap saat diarahkan kursor), riwayat skor di tooltip,
+   dampak ditulis "−0.40 s.d. −0.15".
