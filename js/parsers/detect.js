@@ -1,5 +1,5 @@
 // Mengenali jenis dokumen lalu memanggil parser yang sesuai.
-import { isSustainalyticsReport, parseSustainalytics } from './sustainalytics.js?v=2.4.6';
+import { isSustainalyticsReport, parseSustainalytics } from './sustainalytics.js?v=2.4.7';
 import { isMsciReport, isMsciMethodology, parseMsci } from './msci.js?v=2.4';
 import { isSustainabilityReport, parseSustainabilityReport } from './sr.js?v=2.4';
 

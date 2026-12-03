@@ -298,5 +298,26 @@ export function parseSustainalytics(pages) {
   }
   const total = r.meis.reduce((a, b) => a + b.unmanaged, 0);
   if (r.meis.length && r.score != null && Math.abs(total - r.score) > 0.35) warnings.push(`Jumlah unmanaged risk semua MEI (${total.toFixed(1)}) berbeda dari risk score (${r.score}).`);
+  // Data kuantitatif exposure (mis. Water Withdrawal - Intensity), dipakai untuk mencocokkan dengan SR.
+  r.exposureMetrics = [];
+  {
+    let inExp = false, fy = null, src = null, mei = null;
+    const meiNames = new Set((r.meis || []).map((m) => m.name));
+    for (const pg of pages) {
+      for (let k = 0; k < pg.length; k++) {
+        const t = pg[k].trim();
+        if (t === 'Exposure Details') { inExp = true; continue; }
+        if (t === 'Management Details' || /^Management Indicators?$/.test(t)) { inExp = false; continue; }
+        if (!inExp) continue;
+        if (meiNames.has(t)) { mei = t; continue; }
+        const f = /^FY: (\d{4})(?:\s+Source: ([A-Za-z ]+))?/.exec(t);
+        if (f) { fy = +f[1]; src = f[2] ? f[2].trim() : null; continue; }
+        if (/^Metric\s{2,}Metric Value/.test(t) && pg[k + 1]) {
+          const parts = pg[k + 1].trim().split(/\s{2,}/);
+          if (parts.length >= 2 && !r.exposureMetrics.some((x) => x.metric === parts[0])) r.exposureMetrics.push({ metric: parts[0], value: parts.slice(1).join(' '), fy, source: src, mei });
+        }
+      }
+    }
+  }
   return r;
 }
