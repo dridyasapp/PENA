@@ -1130,7 +1130,7 @@ function panelTargets() {
 function panelGeneral() {
   return `<section class="card"><h2>Profil Perusahaan</h2><div class="form-row"><label class="fld grow"><span>Nama Perusahaan</span><input value="${esc(P.settings.company)}" data-bind="company"></label><label class="fld grow"><span>Situs Web</span><input value="${esc(P.settings.website)}" data-bind="website"></label></div></section>
     <section class="card"><h2>Cadangan Data Proyek</h2><p class="muted small">Simpan atau pulihkan seluruh data proyek dalam format JSON</p>
-      <div class="form-row"><button class="btn primary" data-act="export-project">Save All Data</button><label class="btn">Impor Proyek<input type="file" id="import" accept="application/json" hidden></label><button class="btn danger" data-act="reset">Hapus Semua Data</button></div>
+      <div class="form-row"><button class="btn primary" data-act="export-project">Save All Data</button><label class="btn">Import Data<input type="file" id="import" accept="application/json" hidden></label><button class="btn danger" data-act="reset">Hapus Semua Data</button></div>
       <p class="muted small">Terakhir disimpan: ${P.updatedAt ? new Date(P.updatedAt).toLocaleString('id-ID') : '–'}</p></section>`;
 }
 
