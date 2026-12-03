@@ -5,13 +5,13 @@ import { analyzeDocument } from './parsers/detect.js?v=2.4.10';
 import { loadProject, saveProject, resetProject, exportProjectFile, importProjectFile, idbPut, idbGet, idbDel, download } from './store.js?v=2.4.6';
 import { susModel, msciModel, recommendationFor, snapshotProjections, years, targetStatusSus, targetStatusMsci, msciRec, byDate, resolveSusPartial } from './model.js?v=2.4.10';
 import { trendChart } from './charts.js?v=2.4';
-import { exportExcel } from './excel.js?v=2.4.10';
-import { buildSustainalyticsPpt, buildMsciPpt } from './ppt.js?v=2.4.10';
+import { exportExcel } from './excel.js?v=2.4.11';
+import { buildSustainalyticsPpt, buildMsciPpt } from './ppt.js?v=2.4.11';
 import { extractSrMetrics, compareSr, srSentence, matchRating, fmtN, fmtPct } from './engine/sr-metrics.js?v=2.4.8';
 import { scoreCategory } from './engine/sustainalytics.js?v=2.4.8';
 import { LETTERS, letterFromIas, minScoreOf, THRESHOLDS, letterIndex, iasPerPoint } from './engine/msci.js?v=2.4';
 import { SUS_MEI, MSCI_KI } from './data/dictionary.js?v=2.4.5';
-import { addSnapshots, listSnapshots, diffSnapshots, seedSnapshots, removeSnapshotsOfDoc, normalizeSnapshots, comparePair, hasDetail } from './engine/snapshots.js?v=2.4.10';
+import { addSnapshots, listSnapshots, diffSnapshots, seedSnapshots, removeSnapshotsOfDoc, normalizeSnapshots, comparePair, hasDetail, snapshotOfDoc, setSnapshotKind, setSnapshotDate } from './engine/snapshots.js?v=2.4.11';
 import { renderPriorityTab, buildSusLonglist, buildMsciLonglist, getTrack, setTrack, MSCI_SUB_CATALOG } from './longlist.js?v=2.4.10';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdfjs/pdf.worker.min.mjs', import.meta.url).href;
@@ -997,7 +997,12 @@ function docsTable() {
     ${docs.length ? `<div class="scroll"><div class="tbl" style="min-width:940px"><div class="thead docs"><span>Nama Berkas</span><span>Kategori</span><span>Tgl. Unggah</span><span>Tgl. Laporan</span><span>Tgl. Rating</span><span>Status</span><span></span></div>${docs.map(([h, d]) => {
       const st = docStatus(d, latest);
       const uploadedAt = d.addedAt ? fmtDate(d.addedAt.slice(0, 10)) : '–';
-      return `<div class="trow docs"><span class="fname b">${esc(d.name)}</span><span class="small">${esc(d.label || d.type)}</span><span class="num small m">${uploadedAt}</span><span class="num b">${d.updateDate ? fmtDate(d.updateDate) : d.provider === 'sr' ? `FY${d.year}` : '–'}</span><span class="num m small">${d.ratingDate ? fmtDate(d.ratingDate) : '–'}</span><span>${pill(st[0], st[1])}</span><button class="btn sm ghost" data-act="del-doc" data-v="${h}">Hapus</button></div>`;
+      const sn = d.provider === 'sustainalytics' ? snapshotOfDoc(P, h) : null;
+      const kindSel = sn ? `<select class="doc-kind" data-bind="doc-kind" data-key="${h}" aria-label="Jenis laporan" title="Jenis laporan; ubah bila hasil baca salah">
+          ${[['', `Otomatis (${({ full: 'full update', partial: 'parsial', legacy: 'format lama' })[sn.autoBase === undefined ? sn.kind : (sn.autoBase === 'legacy' ? 'legacy' : sn.autoBase === sn.date ? 'full' : 'partial')] || sn.kind})`], ['full', 'Full update'], ['partial', 'Parsial'], ['legacy', 'Format lama']].map(([v, t]) => `<option value="${v}" ${(sn.kindOverride || '') === v ? 'selected' : ''}>${t}</option>`).join('')}
+        </select>` : '';
+      const dateCell = sn ? `<input type="date" class="doc-date" value="${esc(sn.date)}" data-bind="doc-date" data-key="${h}" aria-label="Tanggal laporan" title="Tanggal laporan; ubah bila salah baca">` : (d.updateDate ? fmtDate(d.updateDate) : d.provider === 'sr' ? `FY${d.year}` : '–');
+      return `<div class="trow docs"><span class="fname b">${esc(d.name)}</span><span class="small">${esc(d.label || d.type)}${kindSel}</span><span class="num small m">${uploadedAt}</span><span class="num b">${dateCell}</span><span class="num m small">${d.ratingDate ? fmtDate(d.ratingDate) : '–'}</span><span>${pill(st[0], st[1])}</span><button class="btn sm ghost" data-act="del-doc" data-v="${h}">Hapus</button></div>`;
     }).join('')}</div></div>` : '<p class="muted">Belum ada berkas yang diunggah.</p>'}</section>`;
 }
 
@@ -1133,6 +1138,36 @@ async function handleFiles(files) {
   ui.busy = false;
   render();
   if (ui.uploadNotes.length) toast(ui.uploadNotes.join(' | '), 9000);
+}
+
+// Samakan data edisi (dipakai Dashboard) dengan jenis/tanggal laporan yang diubah pengguna.
+function syncSusEdition(hash, oldDate, sn) {
+  const fullDate = sn.kind === 'full' ? sn.date : /^\d{4}-\d{2}-\d{2}$/.test(sn.base || '') ? sn.base : null;
+  const d = P.docs[hash];
+  if (d) { d.updateDate = sn.date; d.ratingDate = fullDate; }
+  for (const [y, e] of Object.entries(P.sus)) {
+    if (!e || e.summaryOnly || e.lastUpdate !== oldDate) continue;
+    e.lastUpdate = sn.date;
+    if (fullDate) e.fullUpdate = fullDate; else if (sn.kind === 'legacy') e.fullUpdate = null;
+    // Full update menentukan tahun edisi.
+    const ny = sn.kind === 'full' ? +sn.date.slice(0, 4) : null;
+    if (ny && ny !== +y && (!P.sus[ny] || P.sus[ny].summaryOnly || (P.sus[ny].lastUpdate || '') <= sn.date)) {
+      P.sus[ny] = Object.assign({}, e, { editionYear: ny }); delete P.sus[y];
+      sn.editionYear = ny;
+      if (d) { d.year = ny; d.label = `Sustainalytics ${ny}`; }
+    }
+  }
+  // Laporan lain ikut menyesuaikan pasangan full update-nya.
+  for (const [y, e] of Object.entries(P.sus)) {
+    if (!e || e.summaryOnly || !e.lastUpdate) continue;
+    const x = (P.snapshots || []).find((q) => q.provider === 'sustainalytics' && q.origin === 'report' && q.date === e.lastUpdate);
+    if (!x || !/^\d{4}-\d{2}-\d{2}$/.test(x.base || '')) continue;
+    e.fullUpdate = x.base;
+    const ny = +x.base.slice(0, 4);
+    if (ny !== +y && (!P.sus[ny] || P.sus[ny].summaryOnly || (P.sus[ny].lastUpdate || '') <= e.lastUpdate)) {
+      P.sus[ny] = Object.assign({}, e, { editionYear: ny }); delete P.sus[y]; x.editionYear = ny;
+    }
+  }
 }
 
 // Simpan laporan sebagai snapshot dan catat ringkasan perubahan terhadap laporan sebelumnya.
@@ -1380,6 +1415,18 @@ document.addEventListener('change', async (e) => {
   if (b === 'track-status') {
     setTrack(P, t.dataset.key, { status: t.value });
     persist(); render();
+    return;
+  }
+  if (b === 'doc-kind' || b === 'doc-date') {
+    const h = t.dataset.key, sn = snapshotOfDoc(P, h);
+    if (!sn) return;
+    const oldDate = sn.date;
+    const res = b === 'doc-kind' ? setSnapshotKind(P, h, t.value || null) : setSnapshotDate(P, h, t.value);
+    if (!res) { toast('Tanggal itu sudah dipakai laporan lain. Hapus salah satu laporan bila dobel.', 6000); render(); return; }
+    syncSusEdition(h, oldDate, res);
+    ui.cmp.sustainalytics = null; ui.cmpOpen = null;
+    persist(); render();
+    toast(b === 'doc-kind' ? `Jenis laporan ${fmtDate(res.date)}: ${res.kind === 'full' ? 'full update' : res.kind === 'legacy' ? 'format lama' : 'parsial'}.` : `Tanggal laporan diubah ke ${fmtDate(res.date)}.`);
     return;
   }
   if (b === 'track-score') {
