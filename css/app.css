@@ -262,7 +262,7 @@ details.fold-card > summary {
   cursor: pointer; display: flex; justify-content: space-between; align-items: center; background: #F9FAFB;
 }
 details.fold-card > summary::-webkit-details-marker { display: none; }
-details.fold-card > summary::after { content: 'â–¼'; font-size: 11px; color: var(--text-2); transition: transform .15s; }
+details.fold-card > summary::after { content: '▼'; font-size: 11px; color: var(--text-2); transition: transform .15s; }
 details.fold-card[open] > summary::after { transform: rotate(180deg); }
 details.fold-card .fold-body { padding: 8px 12px 14px; border-top: 1px solid var(--line-soft); }
 
@@ -422,3 +422,5 @@ span.snap-dot.is-b { background: #EEF2FF; }
 .cmp-mode button[disabled] { opacity: .45; cursor: not-allowed; }
 .cmp-range { margin-right: 6px; font-size: 13px; }
 .snap-dot.legacy i { border-radius: 2px; transform: rotate(45deg); width: 10px; height: 10px; }
+.doc-kind { display: block; margin-top: 4px; font-size: 12px; padding: 2px 6px; height: 26px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--surface); max-width: 100%; }
+.doc-date { font-size: 12.5px; padding: 2px 6px; height: 28px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--surface); font-weight: 600; max-width: 100%; }
