@@ -145,6 +145,13 @@ export async function idbGet(key) {
   } catch (e) { return null; }
 }
 
+export async function idbDel(key) {
+  try {
+    const db = await idb();
+    await new Promise((res) => { const tx = db.transaction('texts', 'readwrite'); tx.objectStore('texts').delete(key); tx.oncomplete = res; tx.onerror = res; });
+  } catch (e) { /* abaikan */ }
+}
+
 async function idbClear() {
   try {
     const db = await idb();

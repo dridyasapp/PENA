@@ -1,15 +1,16 @@
 // ESG Rating Analyzer — Navigasi Ringkas, Repositori Dokumen, Pop-Up Anti-Kedip & Prioritas Aksi Detail Editor.
 import * as pdfjsLib from '../vendor/pdfjs/pdf.min.mjs';
 import { extractPages, sha256 } from './pdf-text.js?v=2.4';
-import { analyzeDocument } from './parsers/detect.js?v=2.4.1';
-import { loadProject, saveProject, resetProject, exportProjectFile, importProjectFile, idbPut, idbGet } from './store.js?v=2.4';
+import { analyzeDocument } from './parsers/detect.js?v=2.4.6';
+import { loadProject, saveProject, resetProject, exportProjectFile, importProjectFile, idbPut, idbGet, idbDel, download } from './store.js?v=2.4.6';
 import { susModel, msciModel, recommendationFor, snapshotProjections, years, targetStatusSus, targetStatusMsci, msciRec, byDate, resolveSusPartial } from './model.js?v=2.4.5';
 import { trendChart } from './charts.js?v=2.4';
-import { exportExcel } from './excel.js?v=2.4.5';
+import { exportExcel } from './excel.js?v=2.4.6';
+import { buildSustainalyticsPpt, buildMsciPpt } from './ppt.js?v=2.4.6';
 import { scoreCategory } from './engine/sustainalytics.js?v=2.4';
 import { LETTERS, letterFromIas, minScoreOf, THRESHOLDS, letterIndex, iasPerPoint } from './engine/msci.js?v=2.4';
 import { SUS_MEI, MSCI_KI } from './data/dictionary.js?v=2.4.5';
-import { addSnapshots, listSnapshots, defaultPair, diffSnapshots, seedSnapshots, removeSnapshotsOfDoc } from './engine/snapshots.js?v=2.4.5';
+import { addSnapshots, listSnapshots, defaultPair, diffSnapshots, seedSnapshots, removeSnapshotsOfDoc } from './engine/snapshots.js?v=2.4.6';
 import { renderPriorityTab, buildSusLonglist, buildMsciLonglist, getTrack, setTrack, MSCI_SUB_CATALOG } from './longlist.js?v=2.4.5';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdfjs/pdf.worker.min.mjs', import.meta.url).href;
@@ -701,7 +702,7 @@ function compareCard(prov) {
       : '<p class="muted small">Tidak ada perubahan di antara dua laporan ini.</p>';
   }
   return `<section class="card"><div class="card-head"><div><h2>Riwayat Pembaruan ${helpBtn('snapshot')}</h2><div class="muted small">${list.length} laporan · ● penuh ○ parsial</div></div>
-      ${list.length < 2 ? '' : `<div class="cmp-pick"><label>Dari <select data-bind="cmp-a" data-key="${prov}">${opts(A)}</select></label><label>Ke <select data-bind="cmp-b" data-key="${prov}">${opts(B)}</select></label></div>`}</div>
+      ${list.length < 2 ? '' : `<div class="cmp-pick"><button type="button" data-act="ppt" data-v="${prov}" class="btn primary small" ${ui.pptBusy ? 'disabled' : ''}>${ui.pptBusy === prov ? 'Menyusun PPT…' : 'Unduh PPT Update Skor'}</button><label>Dari <select data-bind="cmp-a" data-key="${prov}">${opts(A)}</select></label><label>Ke <select data-bind="cmp-b" data-key="${prov}">${opts(B)}</select></label></div>`}</div>
     <div class="snap-line-wrap">${dots}</div>${body}</section>`;
 }
 
@@ -837,6 +838,7 @@ function deleteDoc(hash) {
   const stillHas = Object.entries(P.docs).some(([h, x]) => h !== hash && docInfo(x).provider === d.provider);
   P.events = P.events.filter((e) => !(e.docHash === hash || (!e.docHash && provName && e.provider === provName && /^Laporan /.test(e.source || '') && !stillHas)));
   removeSnapshotsOfDoc(P, hash);
+  idbDel(`pdf:${hash}`);
   ui.cmp = { sustainalytics: null, msci: null };
   delete P.docs[hash];
   return removed;
@@ -987,14 +989,17 @@ async function handleFiles(files) {
       const hash = await sha256(buf);
       // Berkas lama yang belum punya snapshot (diunggah sebelum v2.4 atau sempat tertimpa) boleh diproses ulang.
       const known = P.docs[hash];
-      const needsSnap = known && ['sustainalytics', 'msci'].includes(known.provider) && !(P.snapshots || []).some((x) => x.doc === hash);
+      // Laporan rating lama tanpa PDF tersimpan juga diproses ulang agar screenshot bukti tersedia.
+      const needsSnap = known && ['sustainalytics', 'msci'].includes(known.provider) && (!(P.snapshots || []).some((x) => x.doc === hash) || !(await idbGet(`pdf:${hash}`)));
       if ((known && !needsSnap) || seen.has(hash)) { Object.assign(b, { status: 'Duplikat', state: 'dup', label: P.docs[hash] ? P.docs[hash].label : 'Berkas sama' }); render(); continue; }
       seen.add(hash);
       b.status = 'Membaca PDF…'; render();
+      const keep = buf.slice(0); // pdf.js memindahkan buffer ke worker; simpan salinan untuk bukti PPT
       const doc = await pdfjsLib.getDocument({ data: new Uint8Array(buf), verbosity: 0 }).promise;
       const pages = await extractPages(doc, (d, t) => { if (d % 10 === 0 || d === t) { b.status = `Halaman ${d}/${t}`; render(); } });
       const r = analyzeDocument(pages);
       await commit(r, pages, f.name, hash, b);
+      if (r.type === 'sustainalytics' || r.type === 'msci') await idbPut(`pdf:${hash}`, keep);
       if (/^(Halaman|Membaca)/.test(b.status)) b.status = 'Selesai dibaca';
       doc.destroy();
     } catch (e) {
@@ -1160,6 +1165,25 @@ document.addEventListener('click', async (e) => {
     render();
     const target = [...document.querySelectorAll(sel)].find((b) => (b.dataset.v || '').startsWith(v));
     if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  else if (act === 'ppt') {
+    if (ui.pptBusy) return;
+    ui.pptBusy = v; render();
+    (async () => {
+      try {
+        const step = (h) => { ui.toast = `Menyusun PPT · ${h}`; render(); };
+        const out = v === 'msci' ? await buildMsciPpt(P, ui.cmp.msci, msciModel(P).ind, step) : await buildSustainalyticsPpt(P, ui.cmp.sustainalytics, step);
+        // Hapus entri folder di ZIP agar file bisa dibuka/co-edit lewat OneDrive/SharePoint.
+        const raw = await out.pres.write({ outputType: 'blob' });
+        const zin = await window.JSZip.loadAsync(raw), zout = new window.JSZip();
+        for (const [path, f] of Object.entries(zin.files)) if (!f.dir) zout.file(path, await f.async('uint8array'), { createFolders: false });
+        download(await zout.generateAsync({ type: 'blob', compression: 'DEFLATE', mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' }), out.fileName);
+        toast(`PPT tersimpan: ${out.fileName}. Kotak kuning "Isi manual" perlu dilengkapi.`, 8000);
+      } catch (e) {
+        console.error(e);
+        toast(`PPT gagal dibuat: ${e.message}`, 8000);
+      } finally { ui.pptBusy = null; render(); }
+    })();
   }
   else if (act === 'cmp-open') { ui.cmpOpen = ui.cmpOpen === v ? null : v; render(); }
   else if (act === 'open-msci') { ui.openMsci = ui.openMsci === v ? null : v; render(); }
