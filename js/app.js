@@ -3,14 +3,14 @@ import * as pdfjsLib from '../vendor/pdfjs/pdf.min.mjs';
 import { extractPages, sha256 } from './pdf-text.js?v=2.4';
 import { analyzeDocument } from './parsers/detect.js?v=2.4.1';
 import { loadProject, saveProject, resetProject, exportProjectFile, importProjectFile, idbPut, idbGet } from './store.js?v=2.4';
-import { susModel, msciModel, recommendationFor, snapshotProjections, years, targetStatusSus, targetStatusMsci, msciRec, byDate } from './model.js?v=2.4';
+import { susModel, msciModel, recommendationFor, snapshotProjections, years, targetStatusSus, targetStatusMsci, msciRec, byDate, resolveSusPartial } from './model.js?v=2.4.4';
 import { trendChart } from './charts.js?v=2.4';
-import { exportExcel } from './excel.js?v=2.4.1';
+import { exportExcel } from './excel.js?v=2.4.4';
 import { scoreCategory } from './engine/sustainalytics.js?v=2.4';
 import { LETTERS, letterFromIas, minScoreOf, THRESHOLDS, letterIndex, iasPerPoint } from './engine/msci.js?v=2.4';
 import { SUS_MEI, MSCI_KI } from './data/dictionary.js?v=2.4';
 import { addSnapshots, listSnapshots, defaultPair, diffSnapshots, seedSnapshots, removeSnapshotsOfDoc } from './engine/snapshots.js?v=2.4.1';
-import { renderPriorityTab, buildSusLonglist, buildMsciLonglist, getTrack, setTrack, MSCI_SUB_CATALOG } from './longlist.js?v=2.4';
+import { renderPriorityTab, buildSusLonglist, buildMsciLonglist, getTrack, setTrack, MSCI_SUB_CATALOG } from './longlist.js?v=2.4.4';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdfjs/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -283,6 +283,11 @@ function tabSus() {
   const s = susModel(P);
   if (!s.eds.length) return emptyState('Belum ada data Sustainalytics', 'Unggah laporan PDF Sustainalytics atau isi angka manual di menu Pengaturan → Repositori Dokumen.');
   const L = s.latest || s.eds[s.eds.length - 1];
+  // Pembaruan parsial: last update lebih baru dari full update. Bandingkan juga dengan laporan tepat sebelumnya.
+  const isPartial = !!(L.lastUpdate && L.fullUpdate && L.lastUpdate > L.fullUpdate);
+  const snaps = listSnapshots(P, 'sustainalytics').filter((x) => x.score != null);
+  const prevSnap = snaps.filter((x) => L.lastUpdate && x.date < L.lastUpdate).pop() || null;
+  const dSnap = prevSnap && L.score != null ? L.score - prevSnap.score : null;
   const prev = s.eds.filter((e) => e.editionYear < L.editionYear).pop();
   const shown = s.eds.slice(-3);
   const proj = s.latest && s.hasProjection ? s.proj : null;
@@ -290,7 +295,7 @@ function tabSus() {
   const targets = Object.fromEntries(Object.entries(P.targets.sus).filter(([, v]) => v !== '' && v != null).map(([y, v]) => [+y, +v]));
   const chart = trendChart({
     kind: 'sus', color: '#6D28D9', aria: 'Tren ESG risk score Sustainalytics',
-    points: shown.map((e) => ({ x: e.editionYear, value: e.score, label: fmtNum(e.score), sub: e.dataFY ? `FY${e.dataFY}` : '' })),
+    points: shown.map((e) => ({ x: e.editionYear, value: e.score, label: fmtNum(e.score), sub: e === L && isPartial ? `parsial ${fmtMonth(L.lastUpdate)}` : e.dataFY ? `FY${e.dataFY}` : '' })),
     projection: proj ? { x: s.targetYear, mid: proj.mid, lo: proj.opt, hi: proj.pes, label: fmtNum(proj.mid), range: `${fmtNum(proj.opt)}–${fmtNum(proj.pes)}`, sub: s.sr ? `SR ${s.sr.year}` : 'simulasi' } : null,
     targets, events: evs
   });
@@ -305,7 +310,7 @@ function tabSus() {
   const srTxt = s.sr ? `SR ${s.sr.year}` : `SR ${L.dataFY + 1}`;
   const statusBar = `<div class="status-bar ${pending ? 'warn' : 'ok'}">
     <div class="status-main">
-      <b>${pending ? `Menunggu Full Update ${nowY}` : `Full Update ${L.editionYear} Aktif`}</b>
+      <b>${pending ? `Menunggu Full Update ${nowY}` : `Full Update ${L.editionYear} Aktif`}</b>${isPartial ? `<span>· Pembaruan parsial <b>${fmtDate(L.lastUpdate)}</b></span>` : ''}
       <span>· Basis data FY${L.dataFY} · Proyeksi ${s.targetYear} memakai <b>${srTxt}</b></span>
       ${helpPill('sus-score', 'Cara Baca Skor')}
     </div>
@@ -322,9 +327,10 @@ function tabSus() {
 
   const cards = `
     <div class="kpi-card sus">
-      <div class="kpi-top"><span>Rating ${L.editionYear}</span>${helpBtn('sus-score')}</div>
+      <div class="kpi-top"><span>Rating ${L.editionYear}${isPartial ? ` · parsial ${fmtDate(L.lastUpdate)}` : ''}</span>${helpBtn('snapshot')}</div>
       <div class="kpi-hero"><span class="kpi-num">${fmtNum(L.score)}</span><span class="kpi-unit">/ 100</span></div>
       ${deltaBadge}
+      ${dSnap != null && Math.abs(dSnap) >= 0.05 ? `<div class="kpi-sub">vs update ${fmtDate(prevSnap.date)}: <b class="${dSnap < 0 ? 'good' : 'bad'}">${dSnap < 0 ? '▲ Membaik' : '▼ Memburuk'} ${Math.abs(dSnap).toFixed(1)}</b></div>` : prevSnap ? `<div class="kpi-sub">vs update ${fmtDate(prevSnap.date)}: tetap</div>` : ''}
       <div class="kpi-sub"><b>${esc(L.category || scoreCategory(L.score))}</b> · Exposure ${fmtNum(L.exposure && L.exposure.score)} · Mgmt ${fmtNum(L.management && L.management.score)} ${helpBtn('sus-exp-mgmt')}</div>
     </div>
     <div class="kpi-card sus-proj">
@@ -353,7 +359,7 @@ function tabSus() {
     </div>`;
 
   const warn = s.latest && s.latest.warnings && s.latest.warnings.length ? `<div class="warn-note">${s.latest.warnings.map(esc).join('<br>')}</div>` : '';
-  return statusBar + warn + `<div class="row"><section class="card chart-card"><div class="card-head"><div><h2>Tren Rating Sustainalytics</h2><div class="muted small">Skor 0–100, makin rendah makin baik</div></div>${legend('#6D28D9')}</div>${chart}</section><aside class="stats">${cards}</aside></div>` + compareCard('sustainalytics') + (s.latest ? meiTable(s) : '');
+  return statusBar + warn + `<div class="row"><section class="card chart-card"><div class="card-head"><div><h2>Tren Rating Sustainalytics</h2><div class="muted small">Skor 0–100, makin rendah makin baik</div></div>${legend('#6D28D9')}</div>${chart}</section><aside class="stats">${cards}</aside></div>` + compareCard('sustainalytics') + (L.meisFrom ? `<div class="warn-note">Laporan ${fmtDate(L.lastUpdate)} hanya memuat skor total. Rincian MEI di bawah dari laporan ${fmtDate(L.meisFrom)}.</div>` : '') + (s.latest ? meiTable(s) : '');
 }
 
 function legend(color) {
@@ -938,13 +944,20 @@ async function commit(r, pages, name, hash, b) {
       const fromName = /(\d{2})(\d{2})(20\d{2})/.exec(name);
       const guess = fromName ? `${fromName[3]}-${fromName[2]}-${fromName[1]}` : (r.fullUpdate || '');
       const v = prompt(`Tanggal "Last Update" pada ${name} tidak terbaca. Isi tanggalnya (YYYY-MM-DD):`, guess);
-      if (v && /^\d{4}-\d{2}-\d{2}$/.test(v.trim())) r.lastUpdate = v.trim();
+      if (v && /^\d{4}-\d{2}-\d{2}$/.test(v.trim())) { r.lastUpdate = v.trim(); r.warnings = (r.warnings || []).filter((w) => !/Last Update tidak terbaca/.test(w)); }
     }
+    if (r.score == null) {
+      const v = prompt(`ESG Risk Score pada ${name} tidak terbaca. Isi skornya (mis. 22.5):`, '');
+      if (v && !isNaN(parseFloat(v.replace(',', '.')))) { r.score = parseFloat(v.replace(',', '.')); r.category = scoreCategory(r.score); }
+    }
+    const resolved = resolveSusPartial(P, r);
     const y = r.editionYear;
+    if (y == null || r.score == null) { Object.assign(b, { status: 'Tahun edisi atau skor tidak terbaca', state: 'err', label: 'Sustainalytics' }); return; }
     // Laporan lama tetap disimpan sebagai snapshot, tetapi tidak menggantikan data edisi yang lebih baru.
     const cur = P.sus[y];
     const isOlder = cur && !cur.summaryOnly && cur.lastUpdate && r.lastUpdate && cur.lastUpdate > r.lastUpdate;
-    if (!isOlder) P.sus[y] = Object.assign({}, r, { source: `Laporan PDF (${name})` });
+    if (!isOlder) P.sus[y] = Object.assign({}, resolved, { source: `Laporan PDF (${name})` });
+    else b.notes.push(`Laporan ini lebih lama dari data aktif (${fmtDate(cur.lastUpdate)}); disimpan di riwayat pembaruan.`);
     for (const h of r.history || []) {
       if (h.year !== y && (!P.sus[h.year] || P.sus[h.year].summaryOnly)) P.sus[h.year] = { editionYear: h.year, score: h.score, category: scoreCategory(h.score), exposure: { score: h.exposure }, management: { score: h.management }, summaryOnly: true, dataFY: r.dataFY != null ? r.dataFY - (y - h.year) : null, source: `Ringkasan ${y}` };
     }
@@ -952,7 +965,7 @@ async function commit(r, pages, name, hash, b) {
       if (['Significant', 'High', 'Severe'].includes(ev.category) && !P.events.some((e) => e.text.includes(ev.name) && +e.year === y)) P.events.push({ id: crypto.randomUUID(), year: y, provider: 'Sustainalytics', text: `${ev.name}: ${ev.category}`, source: 'Laporan Sustainalytics', docHash: hash });
     }
     Object.assign(doc, { label: `Sustainalytics ${y}`, year: y, provider: 'sustainalytics', updateDate: r.lastUpdate, ratingDate: r.fullUpdate });
-    Object.assign(b, { label: `Sustainalytics ${y}`, yearText: `FY${r.dataFY ?? '–'}`, status: `Terbaca (${r.meis.length} MEI)`, state: 'ok' });
+    Object.assign(b, { label: `Sustainalytics ${y}`, yearText: `FY${r.dataFY ?? '–'}`, status: r.meis.length ? `Terbaca (${r.meis.length} MEI)` : 'Terbaca (skor saja)', state: 'ok' });
     noteSnapshot(r, name, hash, b);
   } else if (r.type === 'msci') {
     const src = `Laporan PDF (${name})`;

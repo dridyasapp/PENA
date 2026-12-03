@@ -152,3 +152,37 @@ export function targetStatusMsci(p, year, ias, letter) {
 }
 
 export { scoreCategory };
+
+/**
+ * Lengkapi laporan Sustainalytics parsial yang tidak memuat tanggal full update atau tabel MEI.
+ * - Full update / tahun edisi diambil dari edisi tersimpan terbaru yang full update-nya <= last update laporan ini.
+ * - Bila tabel MEI tidak terbaca, rincian MEI diambil dari edisi tersimpan, dan skor utama memakai laporan ini.
+ * Mengembalikan objek edisi yang siap disimpan di P.sus[editionYear].
+ */
+export function resolveSusPartial(p, r) {
+  const eds = Object.values(p.sus || {}).filter((e) => e && !e.summaryOnly && e.fullUpdate);
+  if (!r.fullUpdate && r.lastUpdate) {
+    const base = eds.filter((e) => e.fullUpdate <= r.lastUpdate).sort((a, b) => a.fullUpdate.localeCompare(b.fullUpdate)).pop();
+    if (base) {
+      r.fullUpdate = base.fullUpdate;
+      r.editionYear = base.editionYear;
+      if (r.dataFY == null) r.dataFY = base.dataFY;
+      r.history = [];
+      r.warnings = (r.warnings || []).concat(`Tanggal full update tidak terbaca; memakai full update ${base.fullUpdate} dari laporan sebelumnya.`);
+    }
+  }
+  const cur = p.sus[r.editionYear];
+  if ((!r.meis || !r.meis.length) && cur && cur.meis && cur.meis.length) {
+    return Object.assign({}, cur, {
+      score: r.score ?? cur.score,
+      category: r.category || cur.category,
+      exposure: r.exposure && r.exposure.score != null ? r.exposure : cur.exposure,
+      management: r.management && r.management.score != null ? r.management : cur.management,
+      lastUpdate: r.lastUpdate,
+      fullUpdate: r.fullUpdate || cur.fullUpdate,
+      meisFrom: cur.meisFrom || cur.lastUpdate,
+      warnings: (r.warnings || []).concat(`Rincian MEI belum ada di laporan ini; memakai rincian dari laporan ${cur.lastUpdate}.`)
+    });
+  }
+  return Object.assign({}, r, { meisFrom: null });
+}

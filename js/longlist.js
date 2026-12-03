@@ -1,5 +1,5 @@
 // js/longlist.js — Deteksi Otomatis Longlist dari Laporan Rating, Klasifikasi Akurat, & Tab Detail Editor per Indikator
-import { susModel, msciModel, recommendationFor, msciRec } from './model.js?v=2.4';
+import { susModel, msciModel, recommendationFor, msciRec } from './model.js?v=2.4.4';
 import { MSCI_SUB_CATALOG } from './data/dictionary.js?v=2.4';
 import { msciSubFollowUp, matchCatalog, subAction } from './engine/msci-sub.js?v=2.4';
 
