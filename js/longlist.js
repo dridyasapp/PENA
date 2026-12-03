@@ -1,7 +1,7 @@
 // js/longlist.js — Deteksi Otomatis Longlist dari Laporan Rating, Klasifikasi Akurat, & Tab Detail Editor per Indikator
-import { susModel, msciModel, recommendationFor, msciRec } from './model.js?v=2.4.4';
-import { MSCI_SUB_CATALOG } from './data/dictionary.js?v=2.4';
-import { msciSubFollowUp, matchCatalog, subAction } from './engine/msci-sub.js?v=2.4';
+import { susModel, msciModel, recommendationFor, msciRec } from './model.js?v=2.4.5';
+import { MSCI_SUB_CATALOG } from './data/dictionary.js?v=2.4.5';
+import { msciSubFollowUp, matchCatalog, subAction } from './engine/msci-sub.js?v=2.4.5';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmtNum = (x, d = 1) => (x == null || x === '' || isNaN(x) ? '–' : (+x).toFixed(d));
