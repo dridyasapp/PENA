@@ -1,0 +1,8 @@
+PENA v2.4.10 — Laporan Sustainalytics format lama (sebelum Global Access)
+
+Salin file-file di zip ini ke repo (timpa yang lama), lalu commit & push.
+
+- Laporan yang hanya mencantumkan "Last Update" (tanpa "Full Update") dikenali sebagai format lama (◇).
+- Format lama tidak dianggap full update dan tidak dikaitkan ke full update Global Access.
+  Tetap bisa dibandingkan sebagai "laporan sebelumnya".
+- Tahun edisi format lama = tahun Last Update (atau tahun Momentum bila ada).
