@@ -9,11 +9,36 @@ export function isSustainalyticsReport(pages) {
   return /Sustainalytics ESG Risk Rating Report/i.test(head) && /ESG Risk Score|ESG Risk Rating/i.test(head);
 }
 
+// Terima "Nov 25, 2026", "November 25 2026", "25 Nov 2026", "25-Nov-2026", "2026-11-25", "25/11/2026".
+const DATE_RE = '(?:[A-Za-z]{3,9}\\.? \\d{1,2},? \\d{4}|\\d{1,2}[ -][A-Za-z]{3,9}\\.?[ -]\\d{4}|\\d{4}-\\d{2}-\\d{2}|\\d{1,2}\\/\\d{1,2}\\/\\d{4})';
 function toIsoDate(text) {
-  const m = /([A-Za-z]{3})[a-z]*\.? (\d{1,2}), (\d{4})/.exec(text || '');
-  if (!m) return null;
-  const mo = MONTHS[m[1].toLowerCase()];
-  return mo ? `${m[3]}-${String(mo).padStart(2, '0')}-${m[2].padStart(2, '0')}` : null;
+  const t = String(text || '');
+  let m = /([A-Za-z]{3})[a-z]*\.? (\d{1,2}),? (\d{4})/.exec(t);
+  if (m && MONTHS[m[1].toLowerCase()]) return `${m[3]}-${String(MONTHS[m[1].toLowerCase()]).padStart(2, '0')}-${m[2].padStart(2, '0')}`;
+  m = /(\d{1,2})[ -]([A-Za-z]{3})[a-z]*\.?[ -](\d{4})/.exec(t);
+  if (m && MONTHS[m[2].toLowerCase()]) return `${m[3]}-${String(MONTHS[m[2].toLowerCase()]).padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+  m = /(\d{4})-(\d{2})-(\d{2})/.exec(t);
+  if (m) return m[0];
+  m = /(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(t);
+  if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+  return null;
+}
+
+// Cari tanggal setelah label (mis. "Last Update"), juga bila label dan tanggal terpisah baris/kolom.
+function dateAfter(lines, labelRe) {
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    const k = l.search(labelRe);
+    if (k < 0) continue;
+    const rest = l.slice(k).replace(labelRe, '');
+    const d = toIsoDate((new RegExp(DATE_RE).exec(rest) || [])[0]);
+    if (d) return d;
+    for (let j = i + 1; j <= i + 2 && j < lines.length; j++) {
+      const d2 = toIsoDate((new RegExp(DATE_RE).exec(lines[j]) || [])[0]);
+      if (d2) return d2;
+    }
+  }
+  return null;
 }
 
 export function categoryOfScore(score) {
@@ -112,13 +137,15 @@ function parseIndicatorDetails(pages) {
         cur.stage = 'after';
         const fy = /FY: (\d{4})/.exec(t);
         if (fy) cur.fy = +fy[1];
+        const src = /Source: ([A-Za-z][A-Za-z ]+)/.exec(t);
+        if (src) cur.source = src[1].trim();
         continue;
       }
       if (/^[A-Z]{1,3}\.[A-Z0-9.]+\s*-/.test(t) || /Beta Signal|Exposure Details?|^Intensity\b/.test(t) || cur.reason.length >= 4) { cur.stage = 'after'; continue; }
       cur.reason.push(t);
     } else if (cur.stage === 'after') {
       const fy = /^FY: (\d{4})/.exec(t);
-      if (fy) { cur.fy = +fy[1]; cur.afterCount = 0; continue; }
+      if (fy) { cur.fy = +fy[1]; const src = /Source: ([A-Za-z][A-Za-z ]+)/.exec(t); if (src) cur.source = src[1].trim(); cur.afterCount = 0; continue; }
       if (/^Metric\s+Metric Value/.test(t) && (cur.afterCount || 0) < 3) { cur.stage = 'metrics'; continue; }
       if (/^This indicator/.test(t)) { cur.stage = 'done'; continue; }
       cur.afterCount = (cur.afterCount || 0) + 1;
@@ -132,7 +159,7 @@ function parseIndicatorDetails(pages) {
   }
   return blocks.map((b) => ({
     code: b.code, name: b.name, page: b.page, raw: b.raw, weight: b.weight,
-    description: clean(b.desc.join(' ')), reason: clean(b.reason.join(' ')), fy: b.fy, metrics: b.metrics
+    description: clean(b.desc.join(' ')), reason: clean(b.reason.join(' ')), fy: b.fy, source: b.source || null, metrics: b.metrics
   })).filter((b) => b.raw != null);
 }
 
@@ -160,8 +187,10 @@ export function parseSustainalytics(pages) {
   if (sc) { r.score = +sc[1]; if (sc[2]) r.scoreMomentum = +sc[2]; } else warnings.push('ESG risk score tidak terbaca di halaman 1.');
   const cat = /(Negligible|Low|Medium|High|Severe) Risk/.exec(p1);
   r.category = cat ? cat[1] : categoryOfScore(r.score);
-  r.fullUpdate = toIsoDate((/Full Update Date ([A-Za-z]{3,9}\.? \d{1,2}, \d{4})/.exec(p1) || [])[1]);
-  r.lastUpdate = toIsoDate((/Last Update ([A-Za-z]{3,9}\.? \d{1,2}, \d{4})/.exec(p1) || [])[1]);
+  const head = (pages[0] || []).concat(pages[1] || []);
+  r.fullUpdate = dateAfter(head, /Full Update(?: Date)?:?\s*/i);
+  r.lastUpdate = dateAfter(head, /Last Update[ds]?(?: Date)?:?\s*/i);
+  if (!r.lastUpdate) warnings.push('Tanggal Last Update tidak terbaca. Isi manual agar laporan bisa dibandingkan.');
 
   const rank = (label) => {
     const m = new RegExp(label + '\\s+(\\d+)\\/(\\d+)\\s+(\\d+)(?:st|nd|rd|th)').exec(p1);
@@ -260,7 +289,7 @@ export function parseSustainalytics(pages) {
     mei.indicators = mei.indicators || [];
     for (const it of mei.indicators) {
       const d = matchDetail(details, it);
-      if (d) Object.assign(it, { code: d.code, reason: d.reason, description: d.description, fy: d.fy, metrics: d.metrics, detailPage: d.page });
+      if (d) Object.assign(it, { code: d.code, reason: d.reason, description: d.description, fy: d.fy, source: d.source, metrics: d.metrics, detailPage: d.page });
     }
     const sumW = mei.indicators.reduce((a, b) => a + b.weight, 0);
     const sumWS = mei.indicators.reduce((a, b) => a + b.weighted, 0) + (mei.riskEvents || []).reduce((a, b) => a + b.weighted, 0);
