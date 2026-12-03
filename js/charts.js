@@ -53,7 +53,8 @@ export function trendChart(opts) {
   let s = `<svg viewBox="0 0 ${W} ${H}" class="chart" role="img" aria-label="${esc(opts.aria || 'Grafik tren')}">`;
   for (const b of bands) {
     s += `<rect x="${L}" y="${y(b.to)}" width="${R - L}" height="${y(b.from) - y(b.to)}" fill="${b.fill}"/>`;
-    s += `<text x="${R - 8}" y="${y(b.from) - 7}" text-anchor="end" class="band-label">${esc(b.label)}</text>`;
+    // Label kategori di pojok kanan atas pita agar tidak bertumpuk dengan label proyeksi di bawah.
+    if (y(b.from) - y(b.to) >= 18) s += `<text x="${R - 8}" y="${y(b.to) + 15}" text-anchor="end" class="band-label">${esc(b.label)}</text>`;
   }
   const ticks = opts.kind === 'msci' ? [lo, ...THRESHOLDS.filter((t) => t > lo && t < hi), hi] : Array.from({ length: Math.round((hi - lo) / 5) + 1 }, (_, i) => lo + i * 5);
   for (const t of ticks) s += `<text x="${L - 6}" y="${y(t) + 4}" text-anchor="end" class="tick">${opts.kind === 'msci' ? t.toFixed(2) : t}</text>`;
@@ -82,11 +83,12 @@ export function trendChart(opts) {
     s += `<line x1="${xPos(last.x)}" y1="${y(last.value)}" x2="${px}" y2="${y(pr.mid)}" stroke="${c}" stroke-width="2" stroke-dasharray="3 4"/>`;
     if (Math.abs(pr.hi - pr.lo) > 0.01) s += `<line x1="${px}" y1="${y(pr.hi)}" x2="${px}" y2="${y(pr.lo)}" stroke="${c}" stroke-width="2"/><line x1="${px - 6}" y1="${y(pr.hi)}" x2="${px + 6}" y2="${y(pr.hi)}" stroke="${c}" stroke-width="2"/><line x1="${px - 6}" y1="${y(pr.lo)}" x2="${px + 6}" y2="${y(pr.lo)}" stroke="${c}" stroke-width="2"/>`;
     s += `<circle cx="${px}" cy="${y(pr.mid)}" r="6" fill="#FFFFFF" stroke="${c}" stroke-width="2.5"/>`;
-    const right = px + 110 > W;
-    const lx = right ? px + 8 : px + 12, anchor = right ? 'end' : 'start';
-    const ly = right ? y(pr.mid) - 26 : y(pr.mid) - 4;
-    s += `<text x="${lx}" y="${ly}" text-anchor="${anchor}" class="val" fill="${c}">${esc(pr.label)}</text>`;
-    if (pr.range) s += `<text x="${lx}" y="${ly + 14}" text-anchor="${anchor}" class="sub-val" fill="${c}">${esc(pr.range)}</text>`;
+    // Label proyeksi diletakkan di sisi yang tidak dilalui garis putus-putus (atas bila garis datang dari bawah, dan sebaliknya).
+    const fromAbove = y(last.value) < y(pr.mid);
+    const yTop = Math.min(y(pr.hi), y(pr.lo), y(pr.mid)), yBot = Math.max(y(pr.hi), y(pr.lo), y(pr.mid));
+    const ly = fromAbove ? Math.min(yBot + 22, B - 22) : Math.max(yTop - 24, T + 14);
+    s += `<text x="${px}" y="${ly}" text-anchor="middle" class="val" fill="${c}">${esc(pr.label)}</text>`;
+    if (pr.range) s += `<text x="${px}" y="${ly + 14}" text-anchor="middle" class="sub-val" fill="${c}">${esc(pr.range)}</text>`;
   }
   P.forEach((p, i) => {
     const last = i === P.length - 1;
