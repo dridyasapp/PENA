@@ -393,3 +393,32 @@ details { margin-top: 6px; } summary { cursor: pointer; color: var(--msci); font
 .sr-ev-tbl .h { font-weight: 700; font-size: 11.5px; color: var(--text-2); }
 .sr-ev-tbl .muted { font-size: 11.5px; }
 .warn-t { color: #92400E; }
+
+/* v2.4.8 tabel data pendukung SR */
+.sr-tbl { width: 100%; min-width: 820px; border-collapse: collapse; font-size: 12.5px; background: #fff; border-radius: 8px; overflow: hidden; }
+.sr-tbl th { text-align: left; font-size: 11.5px; font-weight: 700; color: #fff; background: #003B4F; padding: 7px 8px; white-space: nowrap; }
+.sr-tbl td { padding: 7px 8px; border-bottom: 1px solid #E0E7FF; vertical-align: top; }
+.sr-tbl .num { text-align: right; white-space: nowrap; }
+.sr-tbl .muted { font-size: 11.5px; }
+.sr-tbl tr.sr-note td { background: #FFFBEB; color: #92400E; font-size: 11.5px; padding: 5px 8px; }
+.sr-rs { display: inline-block; margin-top: 2px; font-size: 11px; color: #B45309; background: #FEF3C7; border-radius: 4px; padding: 0 4px; white-space: nowrap; }
+.sr-leg { margin-top: 6px; }
+.cmp-pick { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.trk { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 5px; }
+.trk .st { font-size: 11px; border-radius: 999px; padding: 1px 8px; background: #EEF2F7; color: var(--text-2); }
+.trk .st.done { background: #DCFCE7; color: #166534; }
+.trk .st.prog { background: #FEF3C7; color: #92400E; }
+.conf-v { font-size: 12px; font-weight: 700; color: #166534; background: #DCFCE7; border-radius: 6px; padding: 3px 6px; display: inline-block; white-space: nowrap; }
+.conf-v.old { color: var(--text-2); background: #EEF2F7; font-weight: 500; }
+.sr-tbl td:first-child { min-width: 190px; }
+.sr-tbl td.num .sr-rs { display: table; margin-left: auto; }
+/* v2.4.9 pembanding */
+span.snap-dot { cursor: default; }
+span.snap-dot:hover { background: none; }
+span.snap-dot.is-b { background: #EEF2FF; }
+.snap-dot.no-detail { opacity: .55; }
+.snap-dot.no-detail i { border-style: dashed; }
+.cmp-mode { margin: 4px 0 8px; }
+.cmp-mode button[disabled] { opacity: .45; cursor: not-allowed; }
+.cmp-range { margin-right: 6px; font-size: 13px; }
+.snap-dot.legacy i { border-radius: 2px; transform: rotate(45deg); width: 10px; height: 10px; }
