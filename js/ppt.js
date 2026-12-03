@@ -4,7 +4,7 @@
 // Semua angka diambil dari snapshot laporan yang sudah dianalisis aplikasi. Bagian yang tidak bisa dibuat
 // otomatis ditandai kotak kuning "Isi manual". Lampiran berisi screenshot halaman laporan lama vs baru.
 
-import { listSnapshots, diffSnapshots, defaultPair } from './engine/snapshots.js?v=2.4.11';
+import { listSnapshots, diffSnapshots, defaultPair } from './engine/snapshots.js?v=2.4.13';
 import { renderEvidence, closeEvidenceDocs } from './evidence.js?v=2.4.6';
 import { fmtN, fmtPct, srSentence } from './engine/sr-metrics.js?v=2.4.8';
 

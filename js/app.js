@@ -1,17 +1,17 @@
 // ESG Rating Analyzer — Navigasi Ringkas, Repositori Dokumen, Pop-Up Anti-Kedip & Prioritas Aksi Detail Editor.
 import * as pdfjsLib from '../vendor/pdfjs/pdf.min.mjs';
 import { extractPages, sha256 } from './pdf-text.js?v=2.4';
-import { analyzeDocument } from './parsers/detect.js?v=2.4.10';
+import { analyzeDocument } from './parsers/detect.js?v=2.4.13';
 import { loadProject, saveProject, resetProject, exportProjectFile, importProjectFile, idbPut, idbGet, idbDel, download } from './store.js?v=2.4.6';
 import { susModel, msciModel, recommendationFor, snapshotProjections, years, targetStatusSus, targetStatusMsci, msciRec, byDate, resolveSusPartial } from './model.js?v=2.4.10';
 import { trendChart } from './charts.js?v=2.4.12';
-import { exportExcel } from './excel.js?v=2.4.11';
-import { buildSustainalyticsPpt, buildMsciPpt } from './ppt.js?v=2.4.11';
+import { exportExcel } from './excel.js?v=2.4.13';
+import { buildSustainalyticsPpt, buildMsciPpt } from './ppt.js?v=2.4.13';
 import { extractSrMetrics, compareSr, srSentence, matchRating, fmtN, fmtPct } from './engine/sr-metrics.js?v=2.4.8';
 import { scoreCategory } from './engine/sustainalytics.js?v=2.4.8';
 import { LETTERS, letterFromIas, minScoreOf, THRESHOLDS, letterIndex, iasPerPoint } from './engine/msci.js?v=2.4';
 import { SUS_MEI, MSCI_KI } from './data/dictionary.js?v=2.4.5';
-import { addSnapshots, listSnapshots, diffSnapshots, seedSnapshots, removeSnapshotsOfDoc, normalizeSnapshots, comparePair, hasDetail, snapshotOfDoc, setSnapshotKind, setSnapshotDate } from './engine/snapshots.js?v=2.4.11';
+import { addSnapshots, listSnapshots, diffSnapshots, seedSnapshots, removeSnapshotsOfDoc, normalizeSnapshots, comparePair, hasDetail, snapshotOfDoc, setSnapshotKind, setSnapshotDate } from './engine/snapshots.js?v=2.4.13';
 import { renderPriorityTab, buildSusLonglist, buildMsciLonglist, getTrack, setTrack, MSCI_SUB_CATALOG } from './longlist.js?v=2.4.10';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdfjs/pdf.worker.min.mjs', import.meta.url).href;
@@ -333,7 +333,9 @@ function tabSus() {
   const targets = Object.fromEntries(Object.entries(P.targets.sus).filter(([, v]) => v !== '' && v != null).map(([y, v]) => [+y, +v]));
   // Grafik memakai semua laporan (full update dan parsial) agar setiap pembaruan terlihat.
   // Tanpa snapshot (mis. data manual), grafik kembali ke satu titik per tahun edisi.
-  const tl = snaps.slice(-6);
+  // Titik Momentum (perkiraan skor 12 bulan sebelumnya) hanya dipakai bila laporan asli belum cukup.
+  const realSnaps = snaps.filter((x) => x.origin !== 'momentum');
+  const tl = (realSnaps.length >= 2 ? realSnaps : snaps).slice(-6);
   const labels = {}, targetsX = {};
   let points, projX;
   if (tl.length >= 2) {
@@ -1128,7 +1130,7 @@ function panelTargets() {
 function panelGeneral() {
   return `<section class="card"><h2>Profil Perusahaan</h2><div class="form-row"><label class="fld grow"><span>Nama Perusahaan</span><input value="${esc(P.settings.company)}" data-bind="company"></label><label class="fld grow"><span>Situs Web</span><input value="${esc(P.settings.website)}" data-bind="website"></label></div></section>
     <section class="card"><h2>Cadangan Data Proyek</h2><p class="muted small">Simpan atau pulihkan seluruh data proyek dalam format JSON</p>
-      <div class="form-row"><button class="btn primary" data-act="export-project">Save All Data</button><label class="btn">Import Data<input type="file" id="import" accept="application/json" hidden></label><button class="btn danger" data-act="reset">Hapus Semua Data</button></div>
+      <div class="form-row"><button class="btn primary" data-act="export-project">Save All Data</button><label class="btn">Impor Proyek<input type="file" id="import" accept="application/json" hidden></label><button class="btn danger" data-act="reset">Hapus Semua Data</button></div>
       <p class="muted small">Terakhir disimpan: ${P.updatedAt ? new Date(P.updatedAt).toLocaleString('id-ID') : '–'}</p></section>`;
 }
 
@@ -1223,13 +1225,21 @@ async function commit(r, pages, name, hash, b) {
   b.notes = [];
   if (r.type === 'sustainalytics') {
     if (!r.lastUpdate) {
-      // Tanggal last update wajib ada agar laporan bisa dibandingkan dengan laporan sebelumnya.
-      // Tebakan dari nama file: DDMMYYYY (03122026) atau YYMMDD di awal (261130).
-      const f1 = /(\d{2})(\d{2})(20\d{2})/.exec(name), f2 = /^(\d{2})(\d{2})(\d{2})_/.exec(name);
-      const guess = f1 ? `${f1[3]}-${f1[2]}-${f1[1]}` : f2 ? `20${f2[1]}-${f2[2]}-${f2[3]}` : new Date().toISOString().slice(0, 10);
-      const v = prompt(`Tanggal pembaruan parsial untuk ${name} tidak terbaca.\nIsi tanggal laporan ini (YYYY-MM-DD):`, guess);
-      if (v && /^\d{4}-\d{2}-\d{2}$/.test(v.trim())) { r.lastUpdate = v.trim(); r.warnings = (r.warnings || []).filter((w) => !/Tanggal laporan tidak terbaca/.test(w)); }
-    }
+      // Tanggal laporan wajib ada agar laporan bisa diurutkan. Format "Last Full Update" tidak mencantumkan
+      // tanggal laporan, jadi diambil dari nama berkas unduhan Sustainalytics: ..._MM_DD_YYYY.pdf.
+      const nm = name.replace(/^[0-9a-f]{8}-/i, '');
+      const fA = /(?:^|[_\s-])(\d{1,2})[_.-](\d{1,2})[_.-](20\d{2})(?=\D|$)/.exec(nm); // MM_DD_YYYY
+      const fB = /(?:^|\D)(\d{2})(\d{2})(20\d{2})(?=\D|$)/.exec(nm);                    // DDMMYYYY
+      const ok = (y, mo, d) => +mo >= 1 && +mo <= 12 && +d >= 1 && +d <= 31 ? `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}` : null;
+      const auto = fA ? (ok(fA[3], fA[1], fA[2]) || ok(fA[3], fA[2], fA[1])) : fB ? ok(fB[3], fB[2], fB[1]) : null;
+      if (auto && (!r.fullUpdate || auto >= r.fullUpdate)) {
+        r.lastUpdate = auto;
+        b.notes.push(`Tanggal laporan ${fmtDate(auto)} diambil dari nama berkas. Ubah di Daftar Dokumen bila keliru.`);
+      } else {
+        const v = prompt(`Tanggal laporan ${name} tidak tercantum di dokumen.\nIsi tanggal laporan ini (YYYY-MM-DD):`, auto || new Date().toISOString().slice(0, 10));
+        if (v && /^\d{4}-\d{2}-\d{2}$/.test(v.trim())) r.lastUpdate = v.trim();
+      }
+    } else if (r.dateFrom === 'full') b.notes.push(`Tidak ada perubahan sesudah full update ${fmtDate(r.fullUpdate)}; laporan ini dicatat sebagai full update.`);
     if (r.score == null) {
       const v = prompt(`ESG Risk Score (rating) pada ${name} tidak terbaca.\nIsi skornya (mis. 24.1):`, '');
       if (v && !isNaN(parseFloat(v.replace(',', '.')))) { r.score = parseFloat(v.replace(',', '.')); r.category = scoreCategory(r.score); }

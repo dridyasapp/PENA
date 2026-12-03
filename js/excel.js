@@ -1,6 +1,6 @@
 // js/excel.js — Ekspor Laporan Excel Lengkap (Ringkasan, Grafik Gap PNG, & Longlist Detail Tracker + PIC)
 import { gapList } from './model.js?v=2.4.10';
-import { changeLog } from './engine/snapshots.js?v=2.4.11';
+import { changeLog } from './engine/snapshots.js?v=2.4.13';
 
 function renderAspectChartPng(susList, msciList) {
   const aspects = ['Kebijakan', 'Program', 'Implementasi', 'Pengungkapan'];
