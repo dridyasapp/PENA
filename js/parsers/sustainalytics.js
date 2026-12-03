@@ -53,6 +53,8 @@ export function categoryOfScore(score) {
 }
 
 const clean = (s) => s.replace(/\s+/g, ' ').trim();
+// Nama MEI disamakan antar format ("Carbon -Products" → "Carbon - Products").
+const cleanName = (s) => clean(s).replace(/\s-(?=\S)/g, ' - ').replace(/(?<=\S)-\s/g, ' - ');
 const norm = (s) => clean(s).toLowerCase().replace(/[^a-z0-9&]+/g, ' ').trim();
 
 function parseIndicatorTable(lines, start) {
@@ -127,8 +129,15 @@ function parseIndicatorDetails(pages) {
       continue;
     }
     if (!cur) continue;
+    if (cur.stage === 'hdr') {
+      // Format "Last Full Update": angka skor muncul sebelum judul kolom "Raw Score Weight Weighted Score".
+      cur.stage = 'reason';
+      if (/^Raw Score\s+Weight/.test(t)) continue;
+    }
     if (cur.stage === 'desc') {
       if (/^Raw Score\s+Weight/.test(t)) { cur.stage = 'nums'; continue; }
+      const m0 = new RegExp(`^(\\d{1,3})\\s+${NUM}%\\s+${NUM}$`).exec(t);
+      if (m0) { cur.raw = +m0[1]; cur.weight = +m0[2]; cur.weighted = +m0[3]; cur.stage = 'hdr'; continue; }
       if (cur.desc.length === 0 && !/^This indicator/.test(t) && cur.name.length < 60) { cur.name = clean(cur.name + ' ' + t); continue; }
       cur.desc.push(t);
     } else if (cur.stage === 'nums') {
@@ -188,6 +197,7 @@ export function parseSustainalytics(pages) {
   // Skor total: beberapa varian tata letak halaman 1 (label "ESG Risk Score"/"ESG Risk Rating", angka di baris
   // yang sama atau baris berikutnya, atau angka yang diikuti kategori "… Risk").
   const sc = /ESG Risk Score[\s\S]{0,80}?\n\s*(\d{1,2}\.\d)\b(?:\s+([+-]\d+\.\d))?/.exec(p1)
+    || /ESG Risk Rating[^\n]*\n\s*(\d{1,2}\.\d)\b(?:\s+([+-]\d+\.\d))?/.exec(p1)
     || /ESG Risk (?:Score|Rating)\b[^\n\d]{0,40}?(\d{1,2}\.\d)\b(?:\s+([+-]\d+\.\d))?/.exec(p1)
     || /(?:^|\n)\s*(\d{1,2}\.\d)\s*(?:([+-]\d+\.\d)\s*)?(?:\n\s*)?(?:Negligible|Low|Medium|High|Severe) Risk\b/.exec(p1);
   if (sc) { r.score = +sc[1]; if (sc[2]) r.scoreMomentum = +sc[2]; } else warnings.push('ESG risk score tidak terbaca di halaman 1.');
@@ -196,7 +206,17 @@ export function parseSustainalytics(pages) {
   const head = (pages[0] || []).concat(pages[1] || [], pages[2] || []);
   r.fullUpdate = dateAfter(head, /Full Update(?: Date)?:?\s*/i) || dateAfter(head, /(?:Last )?Full (?:Assessment|Review)(?: Date)?:?\s*/i);
   r.lastUpdate = dateAfter(head, /Last Update[ds]?(?: Date| On)?:?\s*/i) || dateAfter(head, /(?:Rating|Report|Publication) Date:?\s*/i) || dateAfter(head, /Updated(?: On)?:?\s*/i);
-  if (!r.lastUpdate) warnings.push('Tanggal laporan tidak terbaca. Isi manual agar laporan bisa dibandingkan.');
+  // Riwayat perubahan skor (format dengan "Last Full Update"): tanggal, skor sebelum/sesudah, pemicu.
+  r.changeLog = [];
+  for (const pg of pages.slice(0, 12)) for (const l of pg) {
+    const m = /^(20\d{2})\/(\d{2})\/(\d{2})\s+(\d{1,2}\.\d)\s+(\d{1,2}\.\d)\s+(-?\d+\.\d)\s+(Full Update|Partial Update|Methodology Update|Risk Event Update|Event Update)$/.exec(l.trim());
+    if (m) r.changeLog.push({ date: `${m[1]}-${m[2]}-${m[3]}`, before: +m[4], after: +m[5], change: +m[6], trigger: m[7] });
+  }
+  // Tanpa "Last Update": bila tidak ada perubahan tercatat sesudah full update, laporan ini = kondisi full update.
+  if (!r.lastUpdate && r.fullUpdate && r.changeLog.length && !r.changeLog.some((c) => c.date > r.fullUpdate)) {
+    r.lastUpdate = r.fullUpdate; r.dateFrom = 'full';
+  }
+  if (!r.lastUpdate) r.needsDate = true;
   // Laporan sebelum Global Access hanya memuat "Last Update" (tanpa "Full Update"): format lama.
   r.legacyFormat = !r.fullUpdate && !/Full Update/i.test(head.join('\n'));
 
@@ -219,13 +239,13 @@ export function parseSustainalytics(pages) {
 
   // Tabel MEI (halaman "Material ESG Issues")
   r.meis = [];
-  const meiPage = pages.findIndex((l) => l.some((x) => /^Material ESG Issue Name/.test(x.trim())));
+  const meiPage = pages.findIndex((l) => l.some((x) => /^(?:Material ESG )?Issue Name\s/.test(x.trim())));
   if (meiPage >= 0) {
     const rowRe = new RegExp(`^(.+?)\\s{2,}${NUM} (Low|Medium|High)\\s{2,}${NUM} (Strong|Average|Weak)\\s{2,}${NUM}\\s+(Negligible|Low|Medium|High|Severe)\\s{2,}${NUM}%`);
     for (const line of pages[meiPage]) {
       const m = rowRe.exec(line.trim());
       if (!m) continue;
-      const row = { name: clean(m[1]), exposure: +m[2], exposureCat: m[3], management: +m[4], managementCat: m[5], unmanaged: +m[6], unmanagedCat: m[7], contribution: +m[8] };
+      const row = { name: cleanName(m[1]), exposure: +m[2], exposureCat: m[3], management: +m[4], managementCat: m[5], unmanaged: +m[6], unmanagedCat: m[7], contribution: +m[8] };
       if (/^Overall$/i.test(row.name)) {
         r.exposure = Object.assign({ score: row.exposure }, r.exposure || {}, { category: row.exposureCat });
         r.management = Object.assign({ score: row.management }, r.management || {}, { category: row.managementCat });
@@ -264,7 +284,7 @@ export function parseSustainalytics(pages) {
       const l = lines[i].trim();
       const im = /^Issue\s{2,}(.+)$/.exec(l);
       if (im && !/^Issue (Beta|Unmanaged)/.test(l)) {
-        curName = clean(im[1]);
+        curName = cleanName(im[1]);
         const cm = /^Contribution\s*(\d+\.\d)\s*%\s+(.*)$/.exec((lines[i + 1] || '').trim());
         const mei = r.meis.find((x) => norm(x.name) === norm(curName));
         if (mei && cm) mei.definition = clean(cm[2] + ' ' + (lines[i + 2] || '').replace(/^.*?\s{2,}/, ''));
@@ -326,6 +346,11 @@ export function parseSustainalytics(pages) {
         }
       }
     }
+  }
+  // Format "Last Full Update" tidak punya blok metrik di Exposure Details; ambil dari metrik indikator (mis. intensitas).
+  for (const m of r.meis) for (const it of m.indicators || []) for (const x of it.metrics || []) {
+    if (!/Intensity/i.test(x.name) || r.exposureMetrics.some((e) => e.metric === x.name)) continue;
+    r.exposureMetrics.push({ metric: x.name, value: x.value, fy: it.fy || null, source: it.source || null, mei: m.name, fromIndicator: true });
   }
   return r;
 }
