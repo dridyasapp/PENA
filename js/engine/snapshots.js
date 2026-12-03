@@ -193,7 +193,8 @@ export function diffSnapshots(a, b) {
       }
       for (const x of (b.exposureMetrics || []).filter((e) => e.mei === m.name)) {
         const px = (a.exposureMetrics || []).find((e) => e.metric === x.metric);
-        if (px && px.value !== x.value) out.push({ area: 'Data exposure', item: `${x.metric} FY${x.fy || ''}`, from: px.value, to: x.value, delta: null, dir: 'info', group: m.name });
+        const nv = (v) => String(v || '').replace(/,/g, '').trim();
+        if (px && nv(px.value) !== nv(x.value)) out.push({ area: 'Data exposure', item: `${x.metric} FY${x.fy || ''}`, from: px.value, to: x.value, delta: null, dir: 'info', group: m.name });
       }
       const ae = new Map((p.events || []).map((e) => [e.name, e.category]));
       for (const e of m.events || []) if (ae.get(e.name) !== e.category) push(out, 'Insiden', e.name, ae.get(e.name) || 'None', e.category, { dir: 'worse', group: m.name });
