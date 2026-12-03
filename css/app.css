@@ -424,3 +424,26 @@ span.snap-dot.is-b { background: #EEF2FF; }
 .snap-dot.legacy i { border-radius: 2px; transform: rotate(45deg); width: 10px; height: 10px; }
 .doc-kind { display: block; margin-top: 4px; font-size: 12px; padding: 2px 6px; height: 26px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--surface); max-width: 100%; }
 .doc-date { font-size: 12.5px; padding: 2px 6px; height: 28px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--surface); font-weight: 600; max-width: 100%; }
+/* v2.4.12 baris indikator */
+.ihead, .irow { grid-template-columns: minmax(150px, 1.3fr) 110px 52px minmax(180px, 1.9fr) minmax(180px, 1.7fr) 68px 92px 86px; gap: 14px; align-items: start; padding: 12px 14px; }
+.ihead { align-items: center; padding: 9px 14px; }
+.ihead .num, .irow > .num { text-align: right; }
+.i-name b { display: block; font-weight: 600; line-height: 1.35; }
+.i-name .muted { display: block; font-size: 11px; margin-top: 2px; }
+.i-score { display: flex; flex-direction: column; gap: 5px; }
+.i-score-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.i-score-top .num { font-size: 15px; }
+.i-score .bar-track { height: 5px; }
+.i-chg { font-size: 11.5px; font-weight: 700; white-space: nowrap; }
+.i-chg.good { color: var(--good); } .i-chg.bad { color: var(--bad); }
+.i-chg .muted { font-weight: 400; }
+.i-txt { font-size: 12.5px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.i-txt.good { color: var(--good); font-weight: 600; } .i-txt.bad { color: var(--bad); font-weight: 600; }
+.i-act .trk { margin-top: 6px; }
+.i-imp { display: flex; flex-direction: column; align-items: flex-end; font-size: 12.5px; }
+.i-imp .muted { font-size: 11px; font-weight: 400; white-space: nowrap; }
+.i-imp.good b { color: var(--good); } .i-imp.bad b { color: var(--bad); }
+.i-sim .sim input { width: 72px; }
+.i-sim .conf-v { font-size: 11.5px; }
+.cmp-pick { margin: 6px 0 10px; }
+.cmp-pick select { max-width: 360px; }
