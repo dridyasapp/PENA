@@ -308,7 +308,7 @@ async function srSlides(pres, A, B, c, sr, onProgress) {
   if (!rows.length) return;
   const yrs = sr.srYears;
   const s = pres.addSlide({ masterName: 'KONTEN' });
-  title(s, `Data Pendukung dari Sustainability Report ${yrs[yrs.length - 1]}\n(${c.mei.name})`, { h: 0.75, size: 22 });
+  title(s, `Data Pendukung SR ${yrs.join(' & ')} (${dShort(A.date)} → ${dShort(B.date)})\n${c.mei.name}`, { h: 0.75, size: 21 });
   const ok = rows.filter((r) => r.match && r.match.ok);
   const lead = ok.length ? ok.map((r) => r.match.text).join(' ') : rows.map((r) => srSentence(r.it)).slice(0, 2).join('. ') + '.';
   para(s, [{ text: lead }], { x: 0.3, y: 0.88, w: 12.75, h: 0.62, fontSize: 13 });
@@ -431,8 +431,9 @@ function kiReasons(A, B, diff) {
   }
   return out.sort((x, y) => Math.abs(y.d || 0) - Math.abs(x.d || 0));
 }
-function kidText(r) {
-  if (r.factor === 'struktur-baru') return `Item baru ditambahkan: ${r.item.replace(/ \(.*\)$/, '')} (${r.to ?? '–'})`;
+function kidText(r, fyB) {
+  const fyTag = fyB ? ` [FY${fyB}]` : '';
+  if (r.factor === 'struktur-baru') return `Item baru ditambahkan: ${r.item.replace(/ \(.*\)$/, '')} (${r.to ?? '–'})${fyTag}`;
   if (r.factor === 'struktur-hapus') return `Item dikeluarkan dari model: ${r.item.replace(/ \(.*\)$/, '')} (sebelumnya ${r.from ?? '–'})`;
   if (r.factor === 'bobot') return `Pergeseran bobot ${r.item.replace(/ \(Bobot %\)$/, '')}: ${r.from}% → ${r.to}%`;
   if (r.factor === 'benchmark') return r.note || `Rentang skor industri bergeser (${r.from} → ${r.to})`;
@@ -486,7 +487,7 @@ function msciUpdateSlide(pres, A, B, reasons, ind) {
   let y = 2.15;
   for (const r of reasons) {
     const up = (r.d ?? 0) > 0 || (r.d == null && r.kids.some((k) => k.dir === 'better'));
-    const bullets = r.kids.slice(0, 3).map((k) => kidText(k));
+    const bullets = r.kids.slice(0, 3).map((k) => kidText(k, B.dataFY));
     const h = 0.5 + 0.21 * bullets.reduce((a, b) => a + Math.ceil(b.length / 80), 0) + (bullets.length ? 0 : 0.21);
     if (y + h > 6.05) break;
     s.addShape(pres.shapes.ROUNDED_RECTANGLE, { x: 6.85, y, w: 6.1, h, fill: { color: 'FFFFFF' }, line: { color: '9FBCE0', width: 1 }, rectRadius: 0.06 });
@@ -523,7 +524,7 @@ export async function buildMsciPpt(P, cmp, ind, onProgress) {
       const needle = k ? k.item.replace(/ \([^)]*\)$/, '') : `${r.name} Key Issue Score`;
       const inDrill = !k || k.area === 'Sub-indikator';
       const spec = (snap) => ({ hash: snap.doc, needles: [needle], fullRow: true, from: 3, mustContain: inDrill ? 'As of prior rating action' : null });
-      const cap = k ? `${r.name}: ${kidText(k)}` : `${r.name}: skor key issue ${en(r.a)} → ${en(r.b)}`;
+      const cap = k ? `${r.name}: ${kidText(k, B.dataFY)}` : `${r.name}: skor key issue ${en(r.a)} → ${en(r.b)} (basis FY${B.dataFY || '–'})`;
       await evidenceSlide(pres, `Lampiran ESG Rating Scorecard – ${r.name}`, cap, A, B, A.doc ? spec(A) : null, B.doc ? spec(B) : null, onProgress);
     }
   }

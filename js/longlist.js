@@ -81,6 +81,8 @@ export function buildSusLonglist(P) {
           code: ind.code || '–',
           name: ind.name,
           group: m.name,
+          fy: ind.fy ?? s.latest.dataFY ?? null,
+          dataSource: ind.source || 'Sustainalytics ESG Risk Rating Report',
           raw: ind.raw,
           weight: ind.weight,
           aspect: tr.aspect || autoAspect,
@@ -143,6 +145,8 @@ export function buildMsciLonglist(P) {
       provider: 'MSCI',
       code: 'MSCI',
       group: sub.theme ? `${sub.keyIssue} · ${sub.theme}` : sub.keyIssue,
+      fy: sub.fy ?? base.dataFY ?? m.latest.dataFY ?? null,
+      dataSource: sub.source || 'MSCI ESG Rating Report',
       kiName: parentKi ? parentKi.name : null, kiScore: parentKi ? parentKi.score : null,
       name: sub.name,
       weight: sub.weight != null ? sub.weight : (parentKi ? parentKi.weight : null),
@@ -184,6 +188,8 @@ export function buildMsciLonglist(P) {
           provider: 'MSCI',
           code: 'MSCI',
           group: baseKiName,
+          fy: base.dataFY ?? m.latest.dataFY ?? null,
+          dataSource: 'MSCI ESG Rating Report',
           name: c.name,
           kiName: k.name, kiScore: k.score,
           weight: k.weight,
@@ -213,6 +219,8 @@ export function buildMsciLonglist(P) {
         provider: 'MSCI',
         code: 'MSCI',
         group: baseKiName,
+        fy: base.dataFY ?? m.latest.dataFY ?? null,
+        dataSource: 'MSCI ESG Rating Report',
         name: k.name,
         kiName: k.name, kiScore: k.score,
         weight: k.weight,
@@ -261,9 +269,12 @@ export function renderPriorityTab(P, ui) {
     trackCounts[x.status] = (trackCounts[x.status] || 0) + 1;
   });
 
-  const seg = `<div class="seg" role="tablist" aria-label="Lembaga rating">
-    <button role="tab" aria-selected="${sub === 'sus'}" class="${sub === 'sus' ? 'on' : ''}" data-act="gap-tab" data-v="sus">Sustainalytics (skor &lt; 100) <span class="cnt">${susList.length}</span></button>
-    <button role="tab" aria-selected="${sub === 'msci'}" class="${sub === 'msci' ? 'on' : ''}" data-act="gap-tab" data-v="msci">MSCI (skor &lt; 10) <span class="cnt">${msciList.length}</span></button>
+  const seg = `<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px">
+    <div class="seg" style="margin-bottom:0" role="tablist" aria-label="Lembaga rating">
+      <button role="tab" aria-selected="${sub === 'sus'}" class="${sub === 'sus' ? 'on' : ''}" data-act="gap-tab" data-v="sus">Sustainalytics (skor &lt; 100) <span class="cnt">${susList.length}</span></button>
+      <button role="tab" aria-selected="${sub === 'msci'}" class="${sub === 'msci' ? 'on' : ''}" data-act="gap-tab" data-v="msci">MSCI (skor &lt; 10) <span class="cnt">${msciList.length}</span></button>
+    </div>
+    <button type="button" class="btn primary sm" data-act="excel-priority" title="Unduh seluruh data Prioritas Aksi beserta grafik analisa gap & progres SR dalam Excel">📊 Unduh Excel Prioritas Aksi &amp; Grafik</button>
   </div>`;
 
   const fillCls = sub === 'msci' ? 'aspect-fill-msci' : 'aspect-fill-sus';
@@ -346,7 +357,7 @@ function renderIndicatorDetailPage(P, list, idx) {
         ${item.edited ? '<span class="edited-tag">Telah Disesuaikan Manual</span>' : ''}
       </div>
       <h2 style="font-size:20px;margin-bottom:4px">${esc(item.code !== '–' && item.code !== 'MSCI' ? `${item.code} · ` : '')}${esc(item.name)}</h2>
-      <div class="muted small">Kelompok Isu: <b>${esc(item.group)}</b></div>
+      <div class="muted small">Kelompok Isu: <b>${esc(item.group)}</b> · Sumber Data Penilai: <b>${item.fy ? `FY${item.fy}` : '–'}</b> (${esc(item.dataSource || 'Laporan Rating')})</div>
     </div>
 
     <div class="editor-grid">
@@ -432,7 +443,7 @@ function renderSusTable(P, list) {
     const tier = rawPct >= 75 ? 'high' : rawPct >= 40 ? 'mid' : 'low';
     return `<div class="trow ll-sus">
       <span><span class="pill ${ASPECT_BADGE[g.aspect]}">${esc(g.aspect)}</span>${g.aspectEdited ? '<span class="edited-tag">edit</span>' : ''}</span>
-      <span><button type="button" class="linkbtn b" data-act="open-ind-detail" data-v="${esc(g.id)}">${esc(g.code !== '–' ? `${g.code} · ` : '')}${esc(g.name)}</button><br><span class="muted small">${esc(g.group)}${g.pic ? ` · PIC: <b>${esc(g.pic)}</b>` : ''}</span></span>
+      <span><button type="button" class="linkbtn b" data-act="open-ind-detail" data-v="${esc(g.id)}">${esc(g.code !== '–' ? `${g.code} · ` : '')}${esc(g.name)}</button><br><span class="muted small">${esc(g.group)} · <b>${g.fy ? `FY${g.fy}` : '–'}</b> (${esc(g.dataSource || 'Sustainalytics')})${g.pic ? ` · PIC: <b>${esc(g.pic)}</b>` : ''}</span></span>
       <div class="score-cell">
         <div class="score-top"><span class="num b">${g.raw}</span>${g.confirmed != null ? ` <span class="conf-v" title="Skor setelah tindak lanjut">→ ${g.confirmed} ✓</span>` : ''}<span class="muted small">${g.weight != null ? `(${g.weight}%)` : ''}</span></div>
         <div class="bar-track"><div class="bar-fill ${tier}" style="width:${rawPct}%"></div></div>
@@ -464,7 +475,7 @@ function renderMsciTable(P, list) {
 
     return `<div class="trow ll-msci">
       <span><span class="pill ${ASPECT_BADGE[g.aspect]}">${esc(g.aspect)}</span>${g.aspectEdited ? '<span class="edited-tag">edit</span>' : ''}</span>
-      <span><button type="button" class="linkbtn b" data-act="open-ind-detail" data-v="${esc(g.id)}">${esc(g.name)}</button><br><span class="muted small">${esc(g.group)}${g.weight != null ? ` · Bobot ${fmtNum(g.weight, 0)}%` : ''}${g.pic ? ` · PIC: <b>${esc(g.pic)}</b>` : ''}</span></span>
+      <span><button type="button" class="linkbtn b" data-act="open-ind-detail" data-v="${esc(g.id)}">${esc(g.name)}</button><br><span class="muted small">${esc(g.group)} · <b>${g.fy ? `FY${g.fy}` : '–'}</b> (${esc(g.dataSource || 'MSCI')})${g.weight != null ? ` · Bobot ${fmtNum(g.weight, 0)}%` : ''}${g.pic ? ` · PIC: <b>${esc(g.pic)}</b>` : ''}</span></span>
       <div class="peer-box">
         ${scoreMain}
         ${peerBadge}
