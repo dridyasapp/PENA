@@ -1,18 +1,17 @@
 // ESG Rating Analyzer — Navigasi Ringkas, Repositori Dokumen, Pop-Up Anti-Kedip & Prioritas Aksi Detail Editor.
 import * as pdfjsLib from '../vendor/pdfjs/pdf.min.mjs';
 import { extractPages, sha256 } from './pdf-text.js?v=2.4';
-import { analyzeDocument } from './parsers/detect.js?v=2.5.2';
+import { analyzeDocument } from './parsers/detect.js?v=2.4.13';
 import { loadProject, saveProject, resetProject, exportProjectFile, importProjectFile, idbPut, idbGet, idbDel, download } from './store.js?v=2.4.6';
 import { susModel, msciModel, recommendationFor, snapshotProjections, years, targetStatusSus, targetStatusMsci, msciRec, byDate, resolveSusPartial } from './model.js?v=2.4.10';
 import { trendChart } from './charts.js?v=2.4.12';
-import { exportExcel } from './excel.js?v=2.5.2';
-import { buildSustainalyticsPpt, buildMsciPpt } from './ppt.js?v=2.5.2';
-import { extractSrMetrics, compareSr, srSentence, matchRating, fmtN, fmtPct } from './engine/sr-metrics.js?v=2.5';
-import { fyValues, whichSource, metricIdsFor, srScale } from './engine/fy-data.js?v=2.5';
+import { exportExcel } from './excel.js?v=2.4.13';
+import { buildSustainalyticsPpt, buildMsciPpt } from './ppt.js?v=2.4.13';
+import { extractSrMetrics, compareSr, srSentence, matchRating, fmtN, fmtPct } from './engine/sr-metrics.js?v=2.4.8';
 import { scoreCategory } from './engine/sustainalytics.js?v=2.4.8';
 import { LETTERS, letterFromIas, minScoreOf, THRESHOLDS, letterIndex, iasPerPoint } from './engine/msci.js?v=2.4';
 import { SUS_MEI, MSCI_KI } from './data/dictionary.js?v=2.4.5';
-import { addSnapshots, listSnapshots, diffSnapshots, seedSnapshots, removeSnapshotsOfDoc, normalizeSnapshots, comparePair, hasDetail, snapshotOfDoc, setSnapshotKind, setSnapshotDate } from './engine/snapshots.js?v=2.5.2';
+import { addSnapshots, listSnapshots, diffSnapshots, seedSnapshots, removeSnapshotsOfDoc, normalizeSnapshots, comparePair, hasDetail, snapshotOfDoc, setSnapshotKind, setSnapshotDate } from './engine/snapshots.js?v=2.4.13';
 import { renderPriorityTab, buildSusLonglist, buildMsciLonglist, getTrack, setTrack, MSCI_SUB_CATALOG } from './longlist.js?v=2.4.10';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdfjs/pdf.worker.min.mjs', import.meta.url).href;
@@ -111,29 +110,6 @@ const HELP_TOPICS = {
   'msci-reconcile': {
     title: 'Sinkronisasi Skor IAS vs Huruf',
     body: `<p>Mengecek kesesuaian huruf rating di laporan dengan rumus metodologi MSCI (Exhibit 2, buffer ±0,1). Status <i>Ada selisih update</i> muncul jika WAKIS terbaru sudah bergeser melampaui batas huruf lama.</p>`
-  },
-  'exposure-panel': {
-    title: 'Risk Exposure',
-    body: `<p><b>Sustainalytics</b></p><ul>
-      <li><b>Exposure</b>: besar risiko bawaan isu itu bagi perusahaan (subindustri × beta). Naik = memburuk.</li>
-      <li><b>Beta</b>: penyesuaian exposure perusahaan terhadap rata-rata subindustri.</li>
-      <li><b>Tidak dapat dikelola</b> = Exposure × (1 − MRF): risiko yang tidak bisa diturunkan lewat kebijakan atau program.</li>
-      <li><b>Celah manajemen</b>: risiko yang sebenarnya bisa dikelola tetapi belum. Ini yang bisa diperbaiki perusahaan.</li>
-      <li>ESG Risk Score = Tidak dapat dikelola + Celah manajemen.</li>
-      <li><b>Subindustri</b>: exposure rata-rata subindustri untuk isu itu (sebelum beta perusahaan). <b>Rata-rata peer</b>: rata-rata exposure 4 perusahaan di tabel Peers Comparison (nama dan angka di tooltip).</li></ul>
-      <p><b>MSCI</b></p><ul>
-      <li><b>Exposure</b> (0–10): keterpaparan dari segmen bisnis dan lokasi geografis (rinci di tooltip). Naik = memburuk.</li>
-      <li><b>Management</b> (0–10): kualitas pengelolaan. Skor key issue turun bila exposure naik tanpa kenaikan management.</li>
-      <li><b>Rata-rata industri</b>: rata-rata skor key issue industri (bukan exposure; MSCI tidak menerbitkan rata-rata exposure). <b>Kuartil vs peer</b>: ●●●● = kuartil atas, ● = kuartil bawah, dibanding 5 peer (rincian di tooltip).</li></ul>`
-  },
-  'data-fy': {
-    title: 'Data FY',
-    body: `<p>Tahun data (FY) yang dipakai lembaga rating untuk indikator ini, beserta angkanya.</p>
-      <ul><li><b>Lembaga / MSCI</b>: angka yang dikutip lembaga rating.</li>
-      <li><b>SR 2025, SR 2024</b>: angka FY yang sama di setiap SR. SR tahun berikutnya bisa menyajikan kembali angka tahun sebelumnya (tanda %), "asli" = angka di SR tahun itu.</li>
-      <li><b>✓</b>: angka SR yang sama dengan angka lembaga rating, jadi terlihat SR mana yang dipakai.</li>
-      <li><b>FY berikutnya</b>: angka tahun terbaru di SR, kemungkinan dipakai pada pembaruan rating berikutnya.</li></ul>
-      <p>Laporan Tahunan (AR) akan ditambahkan sebagai sumber dengan cara yang sama.</p>`
   },
   'tindak-lanjut': {
     title: 'Simulasi vs Tindak Lanjut',
@@ -473,47 +449,9 @@ function srAnalysis() {
   if (ui._srKey !== key) {
     const by = {};
     for (const y of ys) by[y] = { year: +y, metrics: extractSrMetrics(ui.srTexts[y]) };
-    ui._srCmp = compareSr(by); ui._srBy = by; ui._srKey = key;
+    ui._srCmp = compareSr(by); ui._srKey = key;
   }
   return ui._srCmp || [];
-}
-
-// ---------------------------------------------------------------- data FY per indikator
-/** Dokumen sumber perusahaan yang sudah diunggah, per jenis. Laporan Tahunan (AR) menyusul dengan bentuk yang sama. */
-function srcDocs() { srAnalysis(); return { SR: ui._srBy || {} }; }
-
-/**
- * Sel "Data FY": tahun data yang dipakai lembaga rating, angka lembaga rating, dan angka FY yang sama di SR
- * (SR terbaru dan SR tahun itu bila disajikan kembali). ✓ = angka SR yang sama dengan angka lembaga rating.
- *  rating: [{ id?, label, text, value? }]
- */
-function fyCell(fy, ids, rating) {
-  if (!fy) return '<span class="muted small">–</span>';
-  const docs = srcDocs();
-  const line = (k, v, cls = '', title = '') => `<div class="fy-l ${cls}"${title ? ` title="${esc(title)}"` : ''}><span class="k">${esc(k)}</span><span>${v}</span></div>`;
-  let h = `<span class="fy-chip" title="Tahun data yang dipakai lembaga rating">FY${fy}</span>`;
-  for (const r of rating.filter((x) => !x.id && x.text)) h += line(r.label, esc(r.text));
-  let any = false;
-  for (const id of ids) {
-    const fv = fyValues(docs, id, fy);
-    const own = rating.filter((x) => x.id === id && x.text);
-    if (!fv.values.length && !own.length) continue;
-    if (ids.length > 1) h += `<div class="fy-sub">${esc(fv.def.label)}</div>`;
-    for (const r of own) h += line(r.label, esc(r.text));
-    if (!fv.values.length) continue;
-    any = true;
-    const rv = (own[0] || {}).value;
-    const w = whichSource(fv, rv);
-    const unit = fv.def.unit ? ` ${fv.def.unit}` : '';
-    for (const v of fv.values) {
-      const tag = fv.restated && v === fv.latest ? ` <span class="sr-rs" title="Disajikan kembali di ${v.kind} ${v.year}">${fmtPct(fv.pct)}</span>` : fv.restated && v === fv.original ? ' <span class="muted">asli</span>' : '';
-      const hit = w.all.includes(v);
-      h += line(`${v.kind} ${v.year}`, `${fmtN(v.value)}${esc(unit)}${tag}${hit ? ' ✓' : ''}`, hit ? 'hit' : '', `${v.kind} ${v.year} hal. ${v.page}${v.note ? ' · ' + v.note : ''}${hit ? ' · sama dengan angka lembaga rating' : ''}`);
-    }
-    if (fv.next) h += `<div class="fy-next" title="Kemungkinan dipakai pada pembaruan rating berikutnya">FY${fv.next.fy} (${fv.next.kind} ${fv.next.year}): ${fmtN(fv.next.value)}${esc(unit)}</div>`;
-  }
-  if (ids.length && !any && !Object.keys(docs.SR).length) h += '<div class="muted small">Unggah SR untuk melihat angkanya.</div>';
-  return h;
 }
 
 /** Temuan SR yang relevan untuk satu MEI, dicocokkan dengan perubahan angka antara dua laporan rating. */
@@ -653,7 +591,6 @@ function meiDetail(m, s) {
         ${changed(i) ? `<div class="i-chg ${d > 0 ? 'good' : 'bad'}">${d > 0 ? '▲' : '▼'} ${d > 0 ? '+' : ''}${d} <span class="muted">dari ${prevRaw(i)}</span></div>` : ''}
       </div>
       <span class="num m">${i.weight}%</span>
-      <div class="i-fy">${fyCell(i.fy, metricIdsFor(i.name, (i.metrics || []).map((x) => x.name)), (i.metrics || []).slice(0, 2).map((x) => ({ label: 'Lembaga', text: `${x.name}: ${x.value}` })))}</div>
       <div class="i-txt m" title="${esc(i.reason || '')}">${esc(i.reason || '–')}</div>
       <div class="i-act">
         <div class="i-txt ${sigCls}" title="${esc(actionTxt)}">${esc(actionTxt)}</div>
@@ -676,7 +613,7 @@ function meiDetail(m, s) {
       <div><b>Fokus:</b> ${esc(SUS_MEI[m.name] || m.definition || m.name)} <span class="muted small">· Unmanaged: <b>${fmtNum(m.unmanaged)}</b> (MRF ${fmtNum((m.mrf ?? 1) * 100, 0)}%)</span></div>
       ${filterControls}
     </div>
-    <div class="scroll"><div class="itbl"><div class="ihead"><span>Indikator ${helpBtn('mei-apa')}</span><span>Skor ${helpBtn('skor-indikator')}</span><span class="num">Bobot</span><span>Data FY ${helpBtn('data-fy')}</span><span>Temuan Penilai</span><span>Tindak Lanjut</span><span class="num">Proyeksi</span><span class="num">Dampak</span><span>Simulasi ${helpBtn('tindak-lanjut')}</span></div>${rows || '<div class="muted small pad">Semua indikator sudah optimal.</div>'}</div></div>
+    <div class="scroll"><div class="itbl"><div class="ihead"><span>Indikator ${helpBtn('mei-apa')}</span><span>Skor ${helpBtn('skor-indikator')}</span><span class="num">Bobot</span><span>Temuan Penilai</span><span>Tindak Lanjut</span><span class="num">Proyeksi</span><span class="num">Dampak</span><span>Simulasi ${helpBtn('tindak-lanjut')}</span></div>${rows || '<div class="muted small pad">Semua indikator sudah optimal.</div>'}</div></div>
     ${srBox(s, m)}
     ${top.length ? `<div class="recs"><div class="k">Aksi Tercepat</div><ul>${top.map((i) => { const tr = getTrack(P, `sus::${i.code || i.name}::${m.name}`); return `<li><b>${esc(i.name)}:</b> ${esc(tr.action != null ? tr.action : recommendationFor(i))}</li>`; }).join('')}</ul></div>` : ''}
   </div>`;
@@ -834,62 +771,10 @@ const AREA_ORDER = ['Rating', 'Skor', 'Key Issue', 'Sub-indikator', 'Deduksi', '
 function fmtVal(v) { return v == null ? '–' : typeof v === 'number' ? fmtNum(v, Number.isInteger(Math.round(v * 1000) / 100) ? 1 : 2) : esc(v); }
 
 // Perubahan dikelompokkan: ringkasan skor total, lalu per MEI (Sustainalytics) atau per key issue (MSCI).
-// Panel Risk Exposure: exposure dan risiko yang tidak dapat dikelola per MEI / key issue untuk pasangan Dari → Ke.
-function exposurePanel(prov, A, B) {
-  const ab = (a, b, lowerBetter = true, d = 1) => {
-    if (a == null && b == null) return '<span class="muted">–</span>';
-    const dl = a != null && b != null ? +(b - a).toFixed(2) : null;
-    const cls = dl == null || Math.abs(dl) < 0.005 ? '' : (lowerBetter ? dl > 0 : dl < 0) ? 'bad' : 'good';
-    return `<span class="ex-ab">${a == null ? '–' : fmtNum(a, d)} → <b>${b == null ? '–' : fmtNum(b, d)}</b></span>${dl != null && Math.abs(dl) >= 0.005 ? ` <span class="ex-d ${cls}">${dl > 0 ? '▲ +' : '▼ '}${fmtNum(dl, d)}</span>` : ''}`;
-  };
-  if (prov === 'sustainalytics') {
-    const am = new Map((A.meis || []).map((m) => [m.name, m]));
-    const rows = (B.meis || []).map((m) => ({ m, p: am.get(m.name) || {} }))
-      .sort((x, y) => Math.abs((y.m.exposure ?? 0) - (y.p.exposure ?? 0)) - Math.abs((x.m.exposure ?? 0) - (x.p.exposure ?? 0)) || (y.m.exposure ?? 0) - (x.m.exposure ?? 0));
-    if (!rows.length) return '';
-    const up = rows.filter(({ m, p }) => m.exposure != null && p.exposure != null && m.exposure > p.exposure).length;
-    const oa = A.overall || {}, ob = B.overall || {};
-    let lead = '';
-    if (oa.unmanageable != null && ob.unmanageable != null && oa.gap != null && ob.gap != null) {
-      const du = ob.unmanageable - oa.unmanageable, dg = ob.gap - oa.gap;
-      const why = Math.abs(du) < 0.05 && Math.abs(dg) < 0.05 ? '' : Math.abs(du) >= Math.abs(dg)
-        ? `Perubahan skor terutama dari <b>risiko yang tidak dapat dikelola</b> (exposure naik/turun), bukan dari kinerja pengelolaan.`
-        : `Perubahan skor terutama dari <b>celah manajemen</b>, yaitu risiko yang seharusnya bisa dikelola perusahaan.`;
-      lead = `<div class="ex-lead">ESG Risk Score ${ab(A.score, B.score)} = Tidak dapat dikelola ${ab(oa.unmanageable, ob.unmanageable)} + Celah manajemen ${ab(oa.gap, ob.gap)}${oa.exposure != null ? ` · Exposure ${ab(oa.exposure, ob.exposure)}` : ''}</div>${why ? `<div class="muted small">${why}</div>` : ''}`;
-    }
-    // Pembanding: exposure subindustri (sebelum beta) dan rata-rata peer di tabel Peers Comparison (tanpa perusahaan sendiri).
-    const peerAvg = (list) => { const o = (list || []).filter((x) => !x.self && x.exposure != null); return o.length ? { v: o.reduce((t, x) => t + x.exposure, 0) / o.length, n: o.length, tip: o.map((x) => `${x.name}: ${x.exposure}`).join(' · ') } : null; };
-    const vs = (own, ref) => own == null || ref == null ? '' : ` <span class="ex-d ${own > ref + 0.05 ? 'bad' : own < ref - 0.05 ? 'good' : ''}">${own > ref + 0.05 ? 'di atas' : own < ref - 0.05 ? 'di bawah' : 'setara'}</span>`;
-    const pa = peerAvg(B.peers);
-    if (pa && ob.exposure != null) lead += `<div class="muted small" title="${esc(pa.tip)}">Exposure perusahaan ${fmtNum(ob.exposure)} vs rata-rata ${pa.n} peer ${fmtNum(pa.v)}${vs(ob.exposure, pa.v)}.</div>`;
-    const body = rows.map(({ m, p }) => {
-      const pm = peerAvg(m.peers);
-      return `<tr><td>${esc(m.name)}</td><td>${ab(p.exposure, m.exposure)}</td><td>${m.subExposure != null ? `${fmtNum(m.subExposure)}${vs(m.exposure, m.subExposure)}` : '<span class="muted">–</span>'}</td><td${pm ? ` title="${esc(pm.tip)}"` : ''}>${pm ? `${fmtNum(pm.v)}${vs(m.exposure, pm.v)}` : '<span class="muted">–</span>'}</td><td>${ab(p.beta, m.beta, true, 2)}</td><td>${ab(p.unmanageable, m.unmanageable)}</td><td>${ab(p.gap, m.gap)}</td></tr>`;
-    }).join('');
-    return `<details class="ex-panel" open><summary><b>Risk Exposure</b> <span class="muted small">${up} isu material exposure naik</span> ${helpBtn('exposure-panel')}</summary>${lead}
-      <div class="scroll"><table class="ex-tbl"><thead><tr><th>Isu Material</th><th>Exposure</th><th>Subindustri</th><th>Rata-rata peer</th><th>Beta</th><th>Tidak dapat dikelola</th><th>Celah manajemen</th></tr></thead><tbody>${body}</tbody></table></div></details>`;
-  }
-  const ak = new Map((A.keyIssues || []).map((k) => [k.name, k]));
-  const rows = (B.keyIssues || []).filter((k) => !/Pillar$/.test(k.name) && (k.exposure != null || (ak.get(k.name) || {}).exposure != null)).map((k) => ({ k, p: ak.get(k.name) || {} }))
-    .sort((x, y) => Math.abs((y.k.exposure ?? 0) - (y.p.exposure ?? 0)) - Math.abs((x.k.exposure ?? 0) - (x.p.exposure ?? 0)) || (y.k.exposure ?? 0) - (x.k.exposure ?? 0));
-  if (!rows.length) return '';
-  const up = rows.filter(({ k, p }) => k.exposure != null && p.exposure != null && k.exposure > p.exposure).length;
-  const Q = ['', 'kuartil bawah', 'kuartil 2', 'kuartil 3', 'kuartil atas'];
-  const peers = (B.peers || []).filter((x) => !x.self);
-  const body = rows.map(({ k, p }) => {
-    const tip = peers.map((x) => `${x.name}: ${'●'.repeat(x.quartiles[k.name] || 0)}`).join(' · ');
-    const avg = k.industryAvg != null ? `${fmtNum(k.industryAvg)} <span class="ex-d ${k.score > k.industryAvg + 0.05 ? 'good' : k.score < k.industryAvg - 0.05 ? 'bad' : ''}">${k.score > k.industryAvg + 0.05 ? 'di atas' : k.score < k.industryAvg - 0.05 ? 'di bawah' : 'setara'}</span>` : '<span class="muted">–</span>';
-    return `<tr><td>${esc(k.name)}</td><td title="Segmen bisnis ${fmtNum(p.bsExposure)} → ${fmtNum(k.bsExposure)} · Geografis ${fmtNum(p.geoExposure)} → ${fmtNum(k.geoExposure)}">${ab(p.exposure, k.exposure)}</td><td>${ab(p.management, k.management, false)}</td><td>${ab(p.score, k.score, false)}</td><td>${avg}</td><td${tip ? ` title="${esc(tip)}"` : ''}>${k.quartile ? `<span class="q-dots">${'●'.repeat(k.quartile)}</span> ${Q[k.quartile]}` : '<span class="muted">–</span>'}</td></tr>`;
-  }).join('');
-  return `<details class="ex-panel" open><summary><b>Risk Exposure</b> <span class="muted small">${up} key issue exposure naik</span> ${helpBtn('exposure-panel')}</summary>
-    <div class="muted small">MSCI tidak menerbitkan rata-rata exposure industri; pembanding yang tersedia adalah rata-rata skor key issue industri dan kuartil terhadap ${peers.length || 5} peer.</div>
-    <div class="scroll"><table class="ex-tbl"><thead><tr><th>Key Issue</th><th>Exposure</th><th>Management</th><th>Skor Key Issue</th><th>Rata-rata industri (skor)</th><th>Kuartil vs peer</th></tr></thead><tbody>${body}</tbody></table></div></details>`;
-}
-
 function diffGrouped(rows, prov, x, y) {
   const lab = (r) => r.dir === 'info' ? '<span class="lbl na">Berubah</span>' : `<span class="lbl ${r.dir === 'better' ? 'up' : 'down'}">${r.dir === 'better' ? '▲ Membaik' : '▼ Memburuk'}${r.delta != null ? ' ' + signed(r.delta, Number.isInteger(Math.round(r.delta * 1000) / 100) ? 1 : 2) : ''}</span>`;
   const sumArea = prov === 'msci' ? 'Rating' : 'Skor';
-  const ORDER = ['ESG Risk Score', 'Kategori risiko', 'Exposure', 'Management', 'Risiko tidak dapat dikelola', 'Celah manajemen', 'Huruf rating', 'Industry-Adjusted Score', 'WAKIS'];
+  const ORDER = ['ESG Risk Score', 'Kategori risiko', 'Exposure', 'Management', 'Huruf rating', 'Industry-Adjusted Score', 'WAKIS'];
   const summary = rows.filter((r) => r.area === sumArea).sort((p, q) => ORDER.indexOf(p.item) - ORDER.indexOf(q.item));
   const groups = new Map();
   for (const r of rows) {
@@ -971,7 +856,6 @@ function compareCard(prov) {
     body = `<div class="cmp-sum"><span class="cmp-range"><b>${esc(fmtDate(A.date))}</b> <span class="muted">${kindTxt(A)}</span> → <b>${esc(fmtDate(B.date))}</b> <span class="muted">${kindTxt(B)}</span></span>`
       + (rows.length ? `<span class="pill neutral">${rows.length} perubahan</span><span class="pill ok">${better} membaik</span><span class="pill warn">${worse} memburuk</span></div>` + diffGrouped(rows, prov, A, B)
         : '</div><p class="muted small">Tidak ada perubahan di antara dua laporan ini.</p>');
-    body = body.replace('</div>', `</div>${exposurePanel(prov, A, B)}`);
   }
   return `<section class="card"><div class="card-head"><div><h2>Riwayat Pembaruan ${helpBtn('snapshot')}</h2><div class="muted small">${shownList.length} laporan · ● ${fullName} ○ parsial${shownList.some((x) => x.kind === 'legacy') ? ' ◇ format lama' : ''}</div></div>
       ${A && B && A.id !== B.id ? `<button type="button" data-act="ppt" data-v="${prov}" class="btn primary small" title="PPT memakai pembanding yang dipilih" ${ui.pptBusy ? 'disabled' : ''}>${ui.pptBusy === prov ? 'Menyusun…' : 'Unduh PPT'}</button>` : ''}</div>
@@ -1011,17 +895,10 @@ function msciDetail(k, L, base) {
   }
   subRows.sort((x, y) => (x.deduction ?? x.score ?? 99) - (y.deduction ?? y.score ?? 99));
 
-  const cols = 'grid-template-columns:1.5fr .6fr .7fr minmax(170px,1.2fr) 1.4fr 1.7fr';
-  const tables = (m2.latestUpdate && m2.latestUpdate.dataTables) || (m2.latest && m2.latest.dataTables) || {};
-  const msciFy = (name) => {
-    const ids = metricIdsFor(name).filter((id) => tables[id]);
-    if (!ids.length) return '<span class="muted small">–</span>';
-    const fy = Math.max(...ids.flatMap((id) => Object.keys(tables[id].byYear).map(Number)));
-    return fyCell(fy, ids, ids.map((id) => ({ id, label: 'MSCI', value: tables[id].byYear[fy], text: tables[id].byYear[fy] != null ? `${fmtN(tables[id].byYear[fy])} ${tables[id].unit}` : '' })));
-  };
+  const cols = 'grid-template-columns:1.6fr .7fr .8fr 1.6fr 2fr';
   const subTableHtml = subRows.length ? `
-    <div class="scroll"><div class="itbl" style="min-width:1080px">
-      <div class="ihead" style="${cols}"><span>Sub-Indikator</span><span>Kelompok</span><span>Skor ${helpBtn('msci-subscore')}</span><span>Data FY ${helpBtn('data-fy')}</span><span>Kondisi</span><span>Tindak Lanjut</span></div>
+    <div class="scroll"><div class="itbl" style="min-width:920px">
+      <div class="ihead" style="${cols}"><span>Sub-Indikator</span><span>Kelompok</span><span>Skor ${helpBtn('msci-subscore')}</span><span>Kondisi</span><span>Tindak Lanjut</span></div>
       ${subRows.map((sr) => {
         const valTxt = sr.deduction != null
           ? `<span class="bad b">${sr.deduction.toFixed(2)}</span>`
@@ -1030,7 +907,6 @@ function msciDetail(k, L, base) {
           <span class="b">${esc(sr.name)}</span>
           <span class="small muted">${esc(sr.group)}</span>
           <span class="num small">${valTxt}</span>
-          <div class="i-fy">${msciFy(sr.name)}</div>
           <span class="m small">${esc(sr.note || '–')}</span>
           <span class="small" style="color:var(--navy)">${sr.action ? esc(sr.action) + (sr.edited ? ' <span class="pill neutral">Disunting</span>' : '') : '<span class="good">Sudah optimal</span>'}${sr.id ? `<div class="trk"><span class="st ${sr.status === 'Selesai' ? 'done' : sr.status && sr.status !== 'Belum Mulai' ? 'prog' : ''}">${esc(sr.status || 'Belum Mulai')}</span><button type="button" class="linkbtn small" data-act="goto-aksi" data-v="msci|${esc(sr.id)}">Sunting tindak lanjut →</button></div>` : ''}</span>
         </div>`;
@@ -1156,12 +1032,11 @@ function docsTable() {
     ${docs.length ? `<div class="scroll"><div class="tbl" style="min-width:940px"><div class="thead docs"><span>Nama Berkas</span><span>Kategori</span><span>Tgl. Unggah</span><span>Tgl. Laporan</span><span>Tgl. Rating</span><span>Status</span><span></span></div>${docs.map(([h, d]) => {
       const st = docStatus(d, latest);
       const uploadedAt = d.addedAt ? fmtDate(d.addedAt.slice(0, 10)) : '–';
-      const sn = ['sustainalytics', 'msci'].includes(d.provider) ? snapshotOfDoc(P, h) : null;
-      const isM = d.provider === 'msci';
+      const sn = d.provider === 'sustainalytics' ? snapshotOfDoc(P, h) : null;
       const kindSel = sn ? `<select class="doc-kind" data-bind="doc-kind" data-key="${h}" aria-label="Jenis laporan" title="Jenis laporan; ubah bila hasil baca salah">
-          ${[['', `Otomatis (${(isM ? { full: 'rating action', partial: 'update' } : { full: 'full update', partial: 'parsial', legacy: 'format lama' })[sn.autoBase === undefined ? sn.kind : (sn.autoBase === 'legacy' ? 'legacy' : sn.autoBase === sn.date ? 'full' : 'partial')] || sn.kind})`], ...(isM ? [['full', 'Rating action'], ['partial', 'Update']] : [['full', 'Full update'], ['partial', 'Parsial'], ['legacy', 'Format lama']])].map(([v, t]) => `<option value="${v}" ${(sn.kindOverride || '') === v ? 'selected' : ''}>${t}</option>`).join('')}
+          ${[['', `Otomatis (${({ full: 'full update', partial: 'parsial', legacy: 'format lama' })[sn.autoBase === undefined ? sn.kind : (sn.autoBase === 'legacy' ? 'legacy' : sn.autoBase === sn.date ? 'full' : 'partial')] || sn.kind})`], ['full', 'Full update'], ['partial', 'Parsial'], ['legacy', 'Format lama']].map(([v, t]) => `<option value="${v}" ${(sn.kindOverride || '') === v ? 'selected' : ''}>${t}</option>`).join('')}
         </select>` : '';
-      const dateCell = sn && !isM ? `<input type="date" class="doc-date" value="${esc(sn.date)}" data-bind="doc-date" data-key="${h}" aria-label="Tanggal laporan" title="Tanggal laporan; ubah bila salah baca">` : (d.updateDate ? fmtDate(d.updateDate) : d.provider === 'sr' ? `FY${d.year}` : '–');
+      const dateCell = sn ? `<input type="date" class="doc-date" value="${esc(sn.date)}" data-bind="doc-date" data-key="${h}" aria-label="Tanggal laporan" title="Tanggal laporan; ubah bila salah baca">` : (d.updateDate ? fmtDate(d.updateDate) : d.provider === 'sr' ? `FY${d.year}` : '–');
       return `<div class="trow docs"><span class="fname b">${esc(d.name)}</span><span class="small">${esc(d.label || d.type)}${kindSel}</span><span class="num small m">${uploadedAt}</span><span class="num b">${dateCell}</span><span class="num m small">${d.ratingDate ? fmtDate(d.ratingDate) : '–'}</span><span>${pill(st[0], st[1])}</span><button class="btn sm ghost" data-act="del-doc" data-v="${h}">Hapus</button></div>`;
     }).join('')}</div></div>` : '<p class="muted">Belum ada berkas yang diunggah.</p>'}</section>`;
 }
@@ -1255,7 +1130,7 @@ function panelTargets() {
 function panelGeneral() {
   return `<section class="card"><h2>Profil Perusahaan</h2><div class="form-row"><label class="fld grow"><span>Nama Perusahaan</span><input value="${esc(P.settings.company)}" data-bind="company"></label><label class="fld grow"><span>Situs Web</span><input value="${esc(P.settings.website)}" data-bind="website"></label></div></section>
     <section class="card"><h2>Cadangan Data Proyek</h2><p class="muted small">Simpan atau pulihkan seluruh data proyek dalam format JSON</p>
-      <div class="form-row"><button class="btn primary" data-act="export-project">Save All Data</button><label class="btn">Impor Proyek<input type="file" id="import" accept="application/json" hidden></label><button class="btn danger" data-act="reset">Hapus Semua Data</button></div>
+      <div class="form-row"><button class="btn primary" data-act="export-project">Save All Data</button><label class="btn">Import Data<input type="file" id="import" accept="application/json" hidden></label><button class="btn danger" data-act="reset">Hapus Semua Data</button></div>
       <p class="muted small">Terakhir disimpan: ${P.updatedAt ? new Date(P.updatedAt).toLocaleString('id-ID') : '–'}</p></section>`;
 }
 
@@ -1395,11 +1270,11 @@ async function commit(r, pages, name, hash, b) {
       if (!snap || !snap.date) continue;
       const old = P.msci[snap.date];
       if (old && old.fromUpdate && old.fromUpdate > upd) continue;
-      P.msci[snap.date] = Object.assign({}, old || {}, { date: snap.date, letter: snap.letter, ias: snap.ias, min: snap.min, max: snap.max, wakis: snap.wakis, keyIssues: snap.keyIssues, subIndicators: snap.subIndicators, source: src, fromUpdate: upd }, snap === r.last && r.dataFY ? { dataFY: r.dataFY } : {}, snap === r.last && !r.update && r.dataTables ? { dataTables: r.dataTables } : {});
+      P.msci[snap.date] = Object.assign({}, old || {}, { date: snap.date, letter: snap.letter, ias: snap.ias, min: snap.min, max: snap.max, wakis: snap.wakis, keyIssues: snap.keyIssues, subIndicators: snap.subIndicators, source: src, fromUpdate: upd }, snap === r.last && r.dataFY ? { dataFY: r.dataFY } : {});
     }
     if (r.last && r.last.date && r.summary) P.msci[r.last.date].summary = r.summary;
     if (r.update && r.update.date) {
-      P.msciUpdates[r.update.date] = Object.assign({}, r.update, { ratingDate: r.ratingDate, modelVersion: r.modelVersion, dataFY: r.dataFY, subIndicators: r.subIndicators, dataTables: r.dataTables || {}, source: src });
+      P.msciUpdates[r.update.date] = Object.assign({}, r.update, { ratingDate: r.ratingDate, modelVersion: r.modelVersion, dataFY: r.dataFY, subIndicators: r.subIndicators, source: src });
     }
     for (const h of r.history || []) if (!P.msciHistory.some((x) => x.date === h.date && x.label === h.label)) P.msciHistory.push(Object.assign({ src: name }, h));
     P.msciHistory.sort((x, y) => x.date.localeCompare(y.date));
@@ -1597,11 +1472,10 @@ document.addEventListener('change', async (e) => {
     const oldDate = sn.date;
     const res = b === 'doc-kind' ? setSnapshotKind(P, h, t.value || null) : setSnapshotDate(P, h, t.value);
     if (!res) { toast('Tanggal itu sudah dipakai laporan lain. Hapus salah satu laporan bila dobel.', 6000); render(); return; }
-    if (res.provider === 'sustainalytics') syncSusEdition(h, oldDate, res);
-    ui.cmp[res.provider] = null; ui.cmpOpen = null;
+    syncSusEdition(h, oldDate, res);
+    ui.cmp.sustainalytics = null; ui.cmpOpen = null;
     persist(); render();
-    const isMs = res.provider === 'msci';
-    toast(b === 'doc-kind' ? `Jenis laporan ${fmtDate(res.date)}: ${res.kind === 'full' ? (isMs ? 'rating action' : 'full update') : res.kind === 'legacy' ? 'format lama' : (isMs ? 'update' : 'parsial')}.` : `Tanggal laporan diubah ke ${fmtDate(res.date)}.`);
+    toast(b === 'doc-kind' ? `Jenis laporan ${fmtDate(res.date)}: ${res.kind === 'full' ? 'full update' : res.kind === 'legacy' ? 'format lama' : 'parsial'}.` : `Tanggal laporan diubah ke ${fmtDate(res.date)}.`);
     return;
   }
   if (b === 'track-score') {
