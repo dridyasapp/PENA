@@ -1,0 +1,11 @@
+PENA 2.5.2 — Pembanding exposure: subindustri, peer, dan industri
+
+Salin file-file di zip ini ke repo (timpa yang lama), lalu commit & push.
+Setelah itu hapus lalu unggah ulang PDF Sustainalytics dan MSCI.
+
+Panel Risk Exposure:
+- Sustainalytics: kolom "Subindustri" (Subindustry Issue Exposure) dan "Rata-rata peer"
+  (rata-rata 4 perusahaan di tabel Peers Comparison per isu material; nama & angka di tooltip),
+  serta exposure keseluruhan vs rata-rata peer.
+- MSCI: kolom "Rata-rata industri (skor)" dan "Kuartil vs peer" (tabel Peer benchmarking).
+  MSCI tidak menerbitkan rata-rata exposure industri.
