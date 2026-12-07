@@ -25,16 +25,19 @@ export function potentialToMax(mei, indicator) {
  * Hitung proyeksi. signals: { [key]: { lo, hi, strength } } dengan key = `${mei}|${indicator}`.
  * lo = skor indikator skenario pesimis, hi = skenario optimis.
  * overrides: { [key]: raw } dari simulator pengguna (menimpa sinyal).
+ * confirmed: { [key]: raw } dari skor tindak lanjut pasti di Prioritas Aksi (menimpa simulasi & sinyal).
  */
-export function project(edition, signals = {}, overrides = {}) {
+export function project(edition, signals = {}, overrides = {}, confirmed = {}) {
   const meis = edition.meis.map((mei) => {
     let dOpt = 0, dPes = 0, dWeakOpt = 0, dWeakPes = 0;
     const indicators = (mei.indicators || []).map((ind) => {
       const key = `${mei.name}|${ind.name}`;
       const sig = signals[key];
       const ov = overrides[key];
+      const conf = confirmed[key];
       let lo = ind.raw, hi = ind.raw, source = null;
-      if (ov != null && ov !== '') { lo = hi = +ov; source = 'simulasi'; }
+      if (conf != null && conf !== '') { lo = hi = +conf; source = 'tindak-lanjut'; }
+      else if (ov != null && ov !== '') { lo = hi = +ov; source = 'simulasi'; }
       else if (sig && sig.strength === 'kuat') { lo = sig.lo; hi = sig.hi; source = 'sinyal'; }
       const impHi = indicatorImpact(mei, ind, hi);
       const impLo = indicatorImpact(mei, ind, lo);
@@ -45,7 +48,18 @@ export function project(edition, signals = {}, overrides = {}) {
         dWeakOpt += Math.min(a, b);
         dWeakPes += Math.max(a, b);
       }
-      return Object.assign({}, ind, { key, signal: sig || null, override: ov, projLo: lo, projHi: hi, impactOpt: Math.min(impHi, impLo), impactPes: Math.max(impHi, impLo), source, potential: potentialToMax(mei, ind) });
+      return Object.assign({}, ind, {
+        key,
+        signal: sig || null,
+        override: ov,
+        confirmed: conf ?? null,
+        projLo: lo,
+        projHi: hi,
+        impactOpt: Math.min(impHi, impLo),
+        impactPes: Math.max(impHi, impLo),
+        source,
+        potential: potentialToMax(mei, ind)
+      });
     });
     const opt = Math.max(0, mei.unmanaged + dOpt);
     const pes = Math.max(0, mei.unmanaged + dPes);
@@ -57,7 +71,9 @@ export function project(edition, signals = {}, overrides = {}) {
   const pes = base + meis.reduce((a, m) => a + (m.projPes - m.unmanaged), 0);
   const weakOpt = meis.reduce((a, m) => a + m.weakOpt, 0);
   const weakPes = meis.reduce((a, m) => a + m.weakPes, 0);
-  return { meis, base, sumBase, opt, pes, mid: (opt + pes) / 2, weakOpt, weakPes, changed: meis.some((m) => m.changed) };
+  const hasSim = meis.some((m) => m.indicators.some((i) => i.source === 'simulasi'));
+  const hasConfirmed = meis.some((m) => m.indicators.some((i) => i.source === 'tindak-lanjut'));
+  return { meis, base, sumBase, opt, pes, mid: (opt + pes) / 2, weakOpt, weakPes, changed: meis.some((m) => m.changed), hasSim, hasConfirmed };
 }
 
 export const r1 = (x) => (x == null || isNaN(x) ? '–' : (Math.round(x * 10) / 10).toFixed(1));
