@@ -206,6 +206,13 @@ export function parseSustainalytics(pages) {
   const head = (pages[0] || []).concat(pages[1] || [], pages[2] || []);
   r.fullUpdate = dateAfter(head, /Full Update(?: Date)?:?\s*/i) || dateAfter(head, /(?:Last )?Full (?:Assessment|Review)(?: Date)?:?\s*/i);
   r.lastUpdate = dateAfter(head, /Last Update[ds]?(?: Date| On)?:?\s*/i) || dateAfter(head, /(?:Rating|Report|Publication) Date:?\s*/i) || dateAfter(head, /Updated(?: On)?:?\s*/i);
+  // Dekomposisi risiko tingkat perusahaan (halaman ringkasan): exposure, risiko yang tidak dapat dikelola, dst.
+  r.overall = {};
+  const OV = [['exposure', /^Company Exposure\s+(\d+\.\d)/], ['mrf', /^Manageable Risk Factor\s+(\d+\.\d)\s*%/], ['managed', /^Managed Risk\s+(\d+\.\d)/], ['gap', /^Management Gap\s+(\d+\.\d)/], ['unmanageable', /^Unmanageable Risk\s+(\d+\.\d)/]];
+  for (const pg of pages.slice(0, 5)) for (const l of pg) for (const [k, re] of OV) {
+    const m = re.exec(l.trim());
+    if (m && r.overall[k] == null) r.overall[k] = k === 'mrf' ? +m[1] / 100 : +m[1];
+  }
   // Riwayat perubahan skor (format dengan "Last Full Update"): tanggal, skor sebelum/sesudah, pemicu.
   r.changeLog = [];
   for (const pg of pages.slice(0, 12)) for (const l of pg) {
@@ -279,9 +286,20 @@ export function parseSustainalytics(pages) {
   // Halaman per MEI: dekomposisi risiko dan indikator
   const details = parseIndicatorDetails(pages);
   let curName = null;
+  r.peers = [];
+  const selfRe = new RegExp((r.company || 'Pertamina').replace(/[.*+?^${}()|[\]\\]/g, '\\$&').slice(0, 30), 'i');
   pages.forEach((lines, pi) => {
     for (let i = 0; i < lines.length; i++) {
       const l = lines[i].trim();
+      // Tabel "Peers Comparison" (5 perusahaan sejenis): di halaman ringkasan untuk keseluruhan, di halaman MEI untuk isu itu.
+      const pm = /^([1-9])\.\s+(.+?)\s{2,}(\d+\.\d)\s+\w+\s{2,}(\d+\.\d)\s+\w+\s{2,}(\d+\.\d)\s+\w+/.exec(l);
+      if (pm) {
+        const row = { rank: +pm[1], name: clean(pm[2]), exposure: +pm[3], management: +pm[4], risk: +pm[5], self: selfRe.test(pm[2]) };
+        const target = curName ? r.meis.find((x) => norm(x.name) === norm(curName)) : null;
+        const list = target ? (target.peers || (target.peers = [])) : r.peers;
+        if (!list.some((x) => x.name === row.name)) list.push(row);
+        continue;
+      }
       const im = /^Issue\s{2,}(.+)$/.exec(l);
       if (im && !/^Issue (Beta|Unmanaged)/.test(l)) {
         curName = cleanName(im[1]);
@@ -294,11 +312,12 @@ export function parseSustainalytics(pages) {
       if (!mei) continue;
       let m;
       if ((m = /^Company Exposure\s*(\d+\.\d)/.exec(l))) mei.exposureDetail = +m[1];
+      else if ((m = /^Subindustry Issue Exposure\s+(\d+\.\d)/.exec(l))) { if (mei.subExposure == null) mei.subExposure = +m[1]; }
       else if ((m = /^Manageable Risk Factor\s*(\d+\.\d)\s*%/.exec(l))) mei.mrf = +m[1] / 100;
       else if ((m = /^Managed Risk\s+(\d+\.\d)/.exec(l))) mei.managedRisk = +m[1];
       else if ((m = /^Management Gap\s+(\d+\.\d)/.exec(l))) mei.gap = +m[1];
       else if ((m = /^Unmanageable Risk\s+(\d+\.\d)/.exec(l))) mei.unmanageable = +m[1];
-      else if ((m = /^Issue Beta\s+(\d+\.\d+)$/.exec(l))) mei.beta = +m[1];
+      else if ((m = /^Issue Beta\s+(?:x\s+)?(\d+\.\d+)(?:\s|$)/.exec(l))) { if (mei.beta == null) mei.beta = +m[1]; }
       else if (/^Management Indicators\s+Raw Score/.test(l)) {
         const t = parseIndicatorTable(lines, i);
         mei.indicators = t.indicators;

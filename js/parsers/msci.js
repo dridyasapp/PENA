@@ -188,6 +188,8 @@ export function parseMsci(rawPages) {
   const model = /MODEL VERSION:?\s*([\d.]+)/i.exec(text);
   if (model) r.modelVersion = model[1];
 
+  r.peers = parsePeers(lines);
+  const selfPeer = r.peers.find((x) => x.self);
   const cols = [{}, {}, {}].map(() => ({ keyIssues: [] }));
   const dateIdx = lines.findIndex((l) => /As of prior rating action date/i.test(l));
   if (dateIdx >= 0) {
@@ -195,10 +197,22 @@ export function parseMsci(rawPages) {
     ds.forEach((d, i) => { if (cols[i]) cols[i].date = d; });
   } else warnings.push('Tabel "ESG Rating drill down" tidak ditemukan.');
   const rowRe = (label) => new RegExp(`^${label}\\s{2,}(.+)$`);
-  const region = dateIdx >= 0 ? lines.slice(dateIdx, dateIdx + 260) : [];
+  const region = dateIdx >= 0 ? lines.slice(dateIdx, dateIdx + 400) : [];
+  // Exposure dan Management per key issue (baris di bawah "<Key Issue> Key Issue Score").
+  const LV = { 'Exposure Score': 'exposure', 'Business Segment Exposure Score': 'bsExposure', 'Geographic Exposure Score': 'geoExposure', 'Management Score': 'management' };
+  let lastKi = null;
   for (const raw of region) {
     const l = raw.trim();
     let m;
+    const lv = /^(Exposure Score|Business Segment Exposure Score|Geographic Exposure Score|Management Score)\s{2,}(.+)$/.exec(l);
+    if (lv) {
+      if (lastKi) drillValues(lv[2]).forEach((v, i) => {
+        const k = cols[i] && cols[i].keyIssues.find((x) => x.name === lastKi);
+        if (k && v && v.score != null && k[LV[lv[1]]] == null) k[LV[lv[1]]] = v.score;
+      });
+      continue;
+    }
+    if (/Pillar Score|^Corporate Governance|^Governance/.test(l)) lastKi = null;
     if ((m = rowRe('ESG Rating Letter Grade').exec(l))) drillValues(m[1]).forEach((v, i) => { if (v && v.letter) cols[i].letter = v.letter; });
     else if ((m = rowRe('Industry[ -]Adjusted Score').exec(l))) drillValues(m[1]).forEach((v, i) => { if (v && v.score != null) cols[i].ias = v.score; });
     else if ((m = rowRe('Ind\\w*\\s+Minimum Score').exec(l))) drillValues(m[1]).forEach((v, i) => { if (v && v.score != null) cols[i].min = v.score; });
@@ -215,6 +229,7 @@ export function parseMsci(rawPages) {
         if (cols[i].keyIssues.some((k) => k.name === label)) return;
         cols[i].keyIssues.push({ name: label, weight: v.weight, score: v.score, pillar: /Pillar/.test(kind) });
       });
+      lastKi = /Key Issue Score/.test(kind) ? name : null;
     }
   }
   for (const c of cols) {
@@ -275,6 +290,7 @@ export function parseMsci(rawPages) {
       const baseName = k.name.replace(/ Pillar$/, '').toLowerCase();
       const s = r.scorecard.find((x) => x.name.toLowerCase() === baseName);
       if (s && s.industryAvg != null) k.industryAvg = s.industryAvg;
+      if (selfPeer && snap === r.update || (selfPeer && !r.update && snap === r.last)) { const q = selfPeer.quartiles[k.name.replace(/ Pillar$/, '')]; if (q) k.quartile = q; }
       k.subIndicators = /pillar/i.test(k.name) && !/^governance/i.test(k.name) ? [] : subs.filter((sub) => sub.keyIssue.toLowerCase() === baseName || (baseName === 'governance' && !hasGovKi && /^Corporate/.test(sub.keyIssue)));
     }
     snap.subIndicators = subs;
@@ -342,9 +358,101 @@ export function parseMsci(rawPages) {
     if (ys.length) r.dataFY = Math.max(...ys);
   }
 
+  r.dataTables = parseDataTables(pages);
   r.year = r.last && r.last.date ? +r.last.date.slice(0, 4) : null;
   if (!r.last || !r.last.letter) warnings.push('Huruf rating tidak terbaca.');
   if (!r.last || r.last.ias == null) warnings.push('Industry-Adjusted Score tidak terbaca.');
   if (r.last && !r.last.keyIssues.length) warnings.push('Skor key issue tidak terbaca. Isi manual bila perlu.');
   return r;
+}
+
+/**
+ * Tabel data per tahun di bagian rinci key issue (mis. "GHG Emissions - metric tons CO2e",
+ * "Fatalities", "Air Emissions: NOx Performance"). Hasil: { id: { title, unit, page, byYear: { 2024: nilai } } }.
+ * Kolom: indeks angka (bukan teks "Reported") pada baris tahun.
+ */
+export const MSCI_TABLES = [
+  // Scope 1+2 diterima hanya bila sama dengan Scope 1 + Scope 2 (baris estimasi berurutan lain diabaikan).
+  { id: 'ghg12', title: /^GHG Emissions - metric tons CO2e/i, col: (n) => (n.length >= 3 && Math.abs(n[0] + n[1] - n[2]) <= Math.max(2, n[2] * 0.001) ? n[2] : null), unit: 'tCO2e', label: 'Emisi GRK Scope 1+2' },
+  { id: 'ghgInt', title: /^GHG Emissions Intensity/i, col: (n) => n[0], unit: 'tCO2e/US$ juta', label: 'Intensitas GRK' },
+  { id: 'trir', title: /^Total Recordable Injury Rate$/i, col: (n) => n[0], unit: 'per juta jam', label: 'TRIR' },
+  { id: 'fatal_employee', title: /^Fatalities$/i, col: (n, h) => colByHeader(n, h, /Employee Fatalities/i), unit: 'orang', label: 'Fatalitas pekerja' },
+  { id: 'fatal_contractor', title: /^Fatalities$/i, col: (n, h) => colByHeader(n, h, /Contractor Fatalities/i), unit: 'orang', label: 'Fatalitas kontraktor' },
+  { id: 'ltir', title: /^Lost Time Incident Rate$/i, col: (n) => n[0], unit: 'per juta jam', label: 'LTIR' },
+  { id: 'nox', title: /^Air Emissions: NOx Performance/i, col: (n) => n[0], unit: 'ton', label: 'Emisi NOx' },
+  { id: 'sox', title: /^Air Emissions: SOx Performance/i, col: (n) => n[0], unit: 'ton', label: 'Emisi SOx' },
+  { id: 'voc', title: /^Air Emissions: VOC Performance/i, col: (n) => n[0], unit: 'ton', label: 'Emisi VOC' },
+  { id: 'b3', title: /^Releases to Land: Hazardous Waste Performance/i, col: (n) => n[0], unit: 'ton', label: 'Limbah B3' },
+  { id: 'nonhaz', title: /^Releases to Land: Non-hazardous Waste Performance/i, col: (n) => n[0], unit: 'ton', label: 'Limbah non-B3' }
+];
+
+// Urutan kolom dibaca dari judul kolom (urutan berbeda antar-versi laporan); hanya baris lengkap yang dipakai.
+function colByHeader(n, header, re) {
+  const names = ['Contractor Fatalities', 'Employee Fatalities', 'Fatalities'];
+  const h = String(header || '').replace(/Contractor Fatalities/i, '\u0001').replace(/Employee Fatalities/i, '\u0002');
+  const pos = [['Contractor Fatalities', h.indexOf('\u0001')], ['Employee Fatalities', h.indexOf('\u0002')], ['Fatalities', h.search(/\bFatalities\b/)]].filter((x) => x[1] >= 0).sort((a, b) => a[1] - b[1]).map((x) => x[0]);
+  if (pos.length < 3 || n.length < 3) return null;
+  const i = pos.findIndex((x) => re.test(x) && names.includes(x));
+  return i >= 0 ? n[i] : null;
+}
+
+function parseDataTables(pages) {
+  const out = {};
+  let cur = null; // definisi tabel yang sedang dibaca (berlanjut ke halaman berikut bila judul kolom "Year" berulang)
+  pages.forEach((lines, pi) => {
+    for (const raw of lines) {
+      const t = raw.trim();
+      const defs = MSCI_TABLES.filter((d) => d.title.test(t));
+      if (defs.length) { cur = { defs, rows: 0, header: '' }; continue; }
+      if (!cur) continue;
+      if (/^Year\s{2,}/.test(t)) { cur.header = t; continue; }
+      const m = /^(20\d{2})\s{2,}(.*)$/.exec(t);
+      if (m) {
+        const nums = m[2].split(/\s+/).filter((x) => /^-?[\d,]*\.?\d+$/.test(x)).map((x) => parseFloat(x.replace(/,/g, '')));
+        for (const d of cur.defs) {
+          const v = d.col(nums, cur.header);
+          if (v == null || isNaN(v)) continue;
+          const o = out[d.id] || (out[d.id] = { title: d.label, unit: d.unit, page: pi + 1, byYear: {} });
+          if (o.byYear[m[1]] == null) o.byYear[m[1]] = v;
+        }
+        cur.rows++;
+        continue;
+      }
+      // Baris lain: tabel selesai bila sudah ada baris data dan bukan kepala halaman.
+      if (cur.rows && !/^(PT |RATING ACTION|LAST REPORT|Page \d|©)/.test(t)) cur = null;
+    }
+  });
+  return out;
+}
+
+/**
+ * Tabel "Peer benchmarking": kuartil skor tiap key issue (● = kuartil bawah, ●●●● = kuartil atas) untuk perusahaan
+ * dan lima peer. Kolom dibaca dari judul (urutan key issue bisa berbeda antar-laporan).
+ */
+function parsePeers(lines) {
+  const at = lines.findIndex((l) => /^Peer benchmarking/.test(l.trim()));
+  if (at < 0) return [];
+  const KI = [['Biodiversity', 'Biodiversity & Land Use'], ['Carbon', 'Carbon Emissions'], ['Toxic', 'Toxic Emissions & Waste'], ['Health', 'Health & Safety'], ['Community', 'Community Relations'], ['Water', 'Water Stress'], ['Opportunities', 'Opportunities in Clean Tech'], ['Human', 'Human Capital Development'], ['Labor', 'Labor Management'], ['Privacy', 'Privacy & Data Security'], ['Product', 'Product Safety & Quality']];
+  const head = (lines[at + 1] || '').trim().split(/\s{2,}/);
+  let corp = 0;
+  const cols = head.map((h) => {
+    if (/^Corporate/.test(h)) return ++corp === 1 ? 'Corporate Governance' : 'Corporate Behavior';
+    if (/^Rating/.test(h)) return null;
+    const k = KI.find(([w]) => h.startsWith(w));
+    return k ? k[1] : h.replace(/ &$/, '');
+  }).filter(Boolean);
+  const out = [];
+  for (let i = at + 3; i < Math.min(lines.length, at + 16); i++) {
+    const t = lines[i].trim();
+    if (/^QUARTILE KEY/.test(t)) break;
+    const parts = t.split(/\s{2,}/);
+    const dots = parts.filter((x) => /^●+$/.test(x));
+    if (dots.length < cols.length - 1) continue;
+    const name = parts[0];
+    const rating = (parts[parts.length - 1].match(/^(AAA|AA|A|BBB|BB|B|CCC)\b/) || [])[1] || null;
+    const quartiles = {};
+    cols.forEach((c, j) => { if (dots[j]) quartiles[c] = dots[j].length; });
+    out.push({ name, rating, quartiles, self: /Pertamina/i.test(name) });
+  }
+  return out;
 }
