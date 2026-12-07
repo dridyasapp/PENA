@@ -9,31 +9,26 @@ const signed = (x, d = 1) => (x == null || isNaN(x) ? '–' : (x > 0 ? '+' : x <
 
 export { MSCI_SUB_CATALOG };
 
-// Klasifikasi cerdas: utamakan alasan penilai (reason/note) & kode indikator sebelum nama umum
 export function classifyAspect(name = '', reason = '', code = '') {
   const n = name.toLowerCase();
   const r = reason.toLowerCase();
   const c = code.toUpperCase();
 
-  // 1. Cek indikator yang secara metodologi adalah Pengungkapan (Disclosure)
   if (/^(G\.1\.1|G\.3\.2\.1|E\.1\.2|E\.1\.3|E\.1\.2\.6\.4|E\.3\.3\.2|S\.1\.6\.4|S\.3\.1\.3\.5)/.test(c)) return 'Pengungkapan';
   if (/disclos|transparen|transparansi|pengungkapan|publikasi|tidak diungkap|belum ungkap|belum diungkap|no disclosure|unclear|scope is unclear|cakupan belum|sertifikasi|certification|iso 14001|iso 45001|tren intensitas|trend|related party|executive pay|overboarding|risk expertise|controlling shareholder|government intervention|offshore well|cybersecurity|keamanan siber|ems|environmental management system/.test(`${n} ${r}`)) {
     return 'Pengungkapan';
   }
 
-  // 2. Cek Implementasi (kinerja kuantitatif & struktur aktual)
   if (/^(E\.1\.9|E\.1\.11|E\.1\.13|E\.1\.14|E\.1\.2\.7|E\.3\.1\.1|E\.3\.3\.1|S\.2\.2\.6)/.test(c)) return 'Implementasi';
   if (/intensit|intensity|sox|nox|voc|hazardous waste|limbah b3|fatalit|ltir|trir|renewable|energi terbarukan|oil spill|tumpahan|independen|independent|female|perempuan|performance|above its subindustry|below industry/.test(`${n} ${r}`)) {
     return 'Implementasi';
   }
 
-  // 3. Cek Program & Target
   if (/^(E\.1\.8|E\.1\.2\.7\.4|S\.4\.2\.1\.2|S\.4\.2\.11|G\.2\.2)/.test(c)) return 'Program';
   if (/program|target|audit|asesmen|assessment|asurans|assurance|pelatihan|training|water stewardship|human rights|hak asasi|community|tjsl|ekosistem|ecosystem|oversight|cleaner energy/.test(`${n} ${r}`)) {
     return 'Program';
   }
 
-  // 4. Cek Kebijakan formal (Policy)
   if (/^(E\.2\.1|S\.2\.1|G\.3\.1)/.test(c)) return 'Kebijakan';
   if (/policy|kebijakan|code of|clawback|malus|remunerasi|keterlibatan politik|lobby|fpic|security providers/.test(n)) {
     return 'Kebijakan';
@@ -99,7 +94,7 @@ export function buildSusLonglist(P) {
           potential: ind.potential,
           score: tr.score ?? null,
           confirmed: ind.confirmed ?? null,
-          impact: ind.source === 'tindak lanjut' ? ind.impactOpt : null,
+          impact: ind.source === 'tindak-lanjut' ? ind.impactOpt : null,
           ovKey: `sus§${m.name}|${ind.name}`
         });
       }
@@ -128,7 +123,6 @@ export function buildMsciLonglist(P) {
     const parentKi = kis.find((k) => k.name.toLowerCase() === sub.keyIssue.toLowerCase())
       || kis.find((k) => /^Corporate/.test(sub.keyIssue) && /^Governance/.test(k.name))
       || kis.find((k) => k.name.toLowerCase().includes(sub.keyIssue.toLowerCase()));
-    // Rata-rata industri hanya dipakai bila tersedia untuk sub-indikator itu sendiri (bukan rata-rata key issue).
     const peer = sub.industryAvg != null ? sub.industryAvg : null;
     const diffPeer = peer != null && sub.score != null ? sub.score - peer : null;
     const sa = subAction(sub.name);
@@ -143,7 +137,7 @@ export function buildMsciLonglist(P) {
           : 'Perlu penguatan dokumentasi dan target.');
     const fu = msciSubFollowUp(sub, parentKi);
     const autoAction = (sa && sa.action) || fu.action || (catMatch && catMatch.action) || msciRec(sub.keyIssue);
-    addedNames.add(sub.name.toLowerCase());
+    addedNames.add(`${sub.keyIssue.toLowerCase()}::${sub.name.toLowerCase()}`);
     items.push({
       id,
       provider: 'MSCI',
@@ -172,14 +166,13 @@ export function buildMsciLonglist(P) {
   for (const k of kis) {
     if (k.score != null && k.score >= 10) continue;
     const baseKiName = k.name.replace(/ Pillar$/, '');
-    // Bila laporan memuat rincian sub-indikator, katalog bawaan tidak dipakai agar tidak dobel.
     if (kiWithSubs.has(baseKiName.toLowerCase()) || (/^Governance/.test(baseKiName) && [...kiWithSubs].some((x) => x.startsWith('corporate')))) continue;
     const catEntries = MSCI_SUB_CATALOG.filter((c) => c.keyIssue.toLowerCase() === baseKiName.toLowerCase());
     const kiNotes = (k.notes || []).join('; ');
 
     if (catEntries.length) {
       for (const c of catEntries) {
-        if (addedNames.has(c.name.toLowerCase())) continue;
+        if (addedNames.has(`${baseKiName.toLowerCase()}::${c.name.toLowerCase()}`)) continue;
         const matchedNote = (k.notes || []).find((n) => c.name.toLowerCase().split(' ').some((w) => w.length > 4 && n.toLowerCase().includes(w)));
         const peer = k.industryAvg != null ? k.industryAvg : null;
         const diffPeer = peer != null && k.score != null ? k.score - peer : null;
@@ -253,7 +246,6 @@ export function renderPriorityTab(P, ui) {
   const sub = ui.gapTab || 'sus';
   const activeList = sub === 'msci' ? msciList : susList;
 
-  // Jika sedang membuka Tab Detail & Editor Khusus untuk 1 indikator
   if (ui.editIndicatorId) {
     const idx = activeList.findIndex((x) => x.id === ui.editIndicatorId);
     if (idx >= 0) {
@@ -325,7 +317,6 @@ export function renderPriorityTab(P, ui) {
   return seg + dashCard + `<section class="card">${filterRow}${tableHtml}</section>`;
 }
 
-// Halaman / Tab Khusus Detail & Editor per Indikator
 function renderIndicatorDetailPage(P, list, idx) {
   const item = list[idx];
   const prevItem = idx > 0 ? list[idx - 1] : null;
@@ -397,7 +388,6 @@ function renderIndicatorDetailPage(P, list, idx) {
   </section>`;
 }
 
-// Skor setelah tindak lanjut: dipakai Dashboard sebagai angka pasti (bukan simulasi).
 function scoreField(P, item) {
   if (item.provider === 'Sustainalytics') {
     const v = item.score ?? '';

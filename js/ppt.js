@@ -46,7 +46,7 @@ async function asset(name) {
 async function newDeck(title) {
   const Pptx = await loadPptx();
   const pres = new Pptx();
-  pres.layout = 'LAYOUT_WIDE'; // 13.333 x 7.5 in, sama dengan deck tim
+  pres.layout = 'LAYOUT_WIDE';
   pres.title = title; pres.company = 'PT Pertamina (Persero)';
   pres.theme = { headFontFace: FONT, bodyFontFace: FONT };
   const dan = await asset('logo-danantara.png'), per = await asset('logo-pertamina.png');
@@ -106,11 +106,13 @@ function susPair(P, cmp) {
 
 function indKey(i) { return i.code || i.name; }
 function indChanges(A, B) {
-  // Satu entri per MEI berubah, berisi indikator yang berubah.
   const out = [];
   for (const m of B.meis) {
     const pm = A.meis.find((x) => x.name === m.name);
-    if (!pm) continue;
+    if (!pm) {
+      out.push({ mei: m, pmei: { unmanaged: 0, management: 0, exposure: m.exposure, contribution: 0 }, changed: [], dU: m.unmanaged ?? 0, others: m.indicators || [], isNewMei: true });
+      continue;
+    }
     const prev = new Map(pm.indicators.map((i) => [indKey(i), i]));
     const changed = m.indicators.filter((i) => prev.has(indKey(i)) && prev.get(indKey(i)).raw !== i.raw).map((i) => ({ a: prev.get(indKey(i)), b: i }));
     const dU = (m.unmanaged ?? 0) - (pm.unmanaged ?? 0);
@@ -143,12 +145,10 @@ async function susUpdateSlide(pres, P, A, B, changes) {
       ...meiNames.flatMap((n, i) => [{ text: n, options: { bold: true } }, { text: i < meiNames.length - 2 ? ', ' : i === meiNames.length - 2 ? ' dan ' : '.' }])];
   para(s, intro, { x: 0.6, y: 0.68, w: 12.1, h: 0.62, fontSize: 15 });
 
-  // Banner panah
   s.addShape(pres.shapes.PENTAGON, { x: 0, y: 1.42, w: 5.55, h: 0.82, fill: { color: C.banner }, line: { color: C.banner } });
   s.addText(`Per ${dLong(B.date)}, skor ${B.kind === 'partial' ? 'parsial ' : ''}risk rating Sustainalytics Pertamina ${worse ? 'meningkat (memburuk)' : better ? 'menurun (membaik)' : 'tetap'} dari ${id(A.score)} menjadi ${id(B.score)}`,
     { x: 0.55, y: 1.45, w: 4.7, h: 0.76, fontFace: FONT, fontSize: 13.5, color: 'FFFFFF', valign: 'middle', margin: 0, isTextBox: true });
 
-  // Grafik riwayat (semua laporan yang tersimpan, maks. 8 titik)
   const hist = listSnapshots(P, 'sustainalytics').filter((x) => x.score != null && x.date <= B.date).slice(-8);
   s.addShape(pres.shapes.ROUNDED_RECTANGLE, { x: 5.7, y: 1.32, w: 4.95, h: 1.02, fill: { color: C.light }, line: { color: C.light }, rectRadius: 0.08 });
   s.addChart(pres.charts.LINE, [{ name: 'ESG Risk Rating', labels: hist.map((x) => dShort(x.date)), values: hist.map((x) => x.score) }], {
@@ -160,7 +160,6 @@ async function susUpdateSlide(pres, P, A, B, changes) {
   const nPartial = listSnapshots(P, 'sustainalytics').filter((x) => x.origin === 'report' && x.base === B.base && x.kind === 'partial').length;
   para(s, [{ text: `Sejak full update ${dLong(B.base)}, tercatat ${nPartial} pembaruan parsial pada laporan yang diunggah.` }], { x: 10.8, y: 1.4, w: 2.35, h: 0.9, fontSize: 11.5 });
 
-  // Tabel MEI
   const rows = [
     [th('MEI', { rowspan: 2 }), th('ESG Risk Rating', { colspan: 2 }), th('Deviasi', { rowspan: 2 }), th('Category', { rowspan: 2 })],
     [th(dLong(A.date)), th(dLong(B.date))]
@@ -175,13 +174,22 @@ async function susUpdateSlide(pres, P, A, B, changes) {
     td(dev(d), { bold: true, align: 'center', color: Math.abs(d) < 0.05 ? C.text : d > 0 ? C.red : C.green, fill: { color: 'D9D9D9' } }), td(B.category || '', { bold: true, align: 'center', fill: { color: 'D9D9D9' } })]);
   s.addTable(rows, tableBase({ x: 0.45, y: 2.45, w: 6.6, colW: [2.55, 1.15, 1.15, 0.85, 0.9], fontSize: 10.5, rowH: 0.27 }));
 
-  // Penjelasan per MEI
   let y = 2.5;
   for (const c of changes.slice(0, 3)) {
     s.addText(`${c.dU > 0 ? '▲' : c.dU < 0 ? '▼' : '='} ${id(Math.abs(c.dU))}`, { x: 7.25, y, w: 0.85, h: 0.3, fontFace: FONT, fontSize: 13, bold: true, color: c.dU > 0 ? C.red : C.green, margin: 0, isTextBox: true });
     const runs = [{ text: c.mei.name, options: { bold: true, breakLine: true } }];
     c.changed.slice(0, 3).forEach((ch, i, arr) => { const r = indSentence(ch); if (i < arr.length - 1) r[r.length - 1].options = Object.assign({}, r[r.length - 1].options, { breakLine: true }); runs.push(...r); });
-    if (!c.changed.length) runs.push({ text: 'Perubahan berasal dari exposure atau bobot, bukan skor indikator.' });
+    if (!c.changed.length) {
+      if (c.isNewMei) runs.push({ text: `MEI baru ditambahkan pada edisi ${dLong(B.date)}.` });
+      else {
+        const dExp = (c.mei.exposure ?? 0) - (c.pmei.exposure ?? 0);
+        const dW = (c.mei.contribution ?? 0) - (c.pmei.contribution ?? 0);
+        const factors = [];
+        if (Math.abs(dExp) >= 0.05) factors.push(`perubahan Exposure (${en(c.pmei.exposure)} → ${en(c.mei.exposure)})`);
+        if (Math.abs(dW) >= 0.5) factors.push(`pergeseran kontribusi (${en(c.pmei.contribution)}% → ${en(c.mei.contribution)}%)`);
+        runs.push({ text: factors.length ? `Dipengaruhi oleh ${factors.join(' dan ')}.` : 'Perubahan berasal dari struktur/bobot indikator atau pembulatan MRF.' });
+      }
+    }
     const chars = runs.reduce((a, r) => a + r.text.length, 0);
     const lines = runs.filter((r) => r.options && r.options.breakLine).length + 1 + Math.ceil(chars / 78);
     const h = Math.min(2.4, 0.19 * lines + 0.05);
@@ -232,7 +240,6 @@ function susDetailSlide(pres, A, B, c) {
   const w = cards.length === 1 ? 12.75 : 6.3;
   cards.forEach((ch, i) => indCard(pres, s, i + 1, ch, A, B, { x: 0.3 + i * 6.45, y: 1.88, w, h: 3.0 }));
 
-  // Dampak terhadap skor manajemen MEI
   s.addText(`Dampak terhadap Skor Manajemen ${c.mei.name}`, { x: 0.3, y: 4.95, w: 12.75, h: 0.26, fontFace: FONT, fontSize: 12, bold: true, color: C.banner, align: 'center', margin: 0, isTextBox: true });
   const rows = [[th('Indikator'), th('Bobot'), th(`Raw Score (${dShort(A.date)} → ${dShort(B.date)})`), th('Weighted Score'), th('Perubahan')]];
   for (const ch of c.changed) {
@@ -295,7 +302,6 @@ async function evidenceSlide(pres, heading, caption, A, B, specA, specB, onProgr
   return s;
 }
 
-
 // ---------------------------------------------------------------- data pendukung SR
 async function srSlides(pres, A, B, c, sr, onProgress) {
   const rows = sr.srForPair(c.mei.name, A, B).filter(({ it, match }) => match || it.restated.length || (it.prev && Math.abs(it.yoyPct || 0) >= 5));
@@ -303,7 +309,6 @@ async function srSlides(pres, A, B, c, sr, onProgress) {
   const yrs = sr.srYears;
   const s = pres.addSlide({ masterName: 'KONTEN' });
   title(s, `Data Pendukung dari Sustainability Report ${yrs[yrs.length - 1]}\n(${c.mei.name})`, { h: 0.75, size: 22 });
-  // Kalimat kesimpulan: prioritaskan temuan yang cocok dengan perubahan di lembaga rating.
   const ok = rows.filter((r) => r.match && r.match.ok);
   const lead = ok.length ? ok.map((r) => r.match.text).join(' ') : rows.map((r) => srSentence(r.it)).slice(0, 2).join('. ') + '.';
   para(s, [{ text: lead }], { x: 0.3, y: 0.88, w: 12.75, h: 0.62, fontSize: 13 });
@@ -316,7 +321,6 @@ async function srSlides(pres, A, B, c, sr, onProgress) {
     t.push([td(`${it.def.label}\nSR ${it.srYear} hal. ${it.page}`, { bold: true }), td(ser), td(yoy, { color: it.prev && ((it.yoyAbs > 0) === !!it.def.lowerBetter) ? C.red : C.text }), td(rs), td(mt, { color: match && match.ok ? '00703C' : C.text })]);
   }
   s.addTable(t, tableBase({ x: 0.3, y: 1.6, w: 12.75, colW: [2.2, 2.0, 1.7, 3.0, 3.85], fontSize: 10 }));
-  // Grafik metrik utama (yang paling relevan)
   const main = (ok[0] || rows[0]).it;
   const ys = Object.keys(main.series).map(Number).sort((a, b) => a - b);
   s.addChart(pres.charts.BAR, [{ name: main.def.label, labels: ys.map(String), values: ys.map((y) => main.series[y]) }], {
@@ -329,11 +333,9 @@ async function srSlides(pres, A, B, c, sr, onProgress) {
   manual(s, 'penjelasan penyebab dari fungsi terkait (mis. perubahan cakupan entitas, metode perhitungan, atau insiden).', { x: 5.2, y: notes.length ? 5.8 : 4.8, w: 7.85, h: 0.6 });
   sourceNote(s, `Source: Sustainability Report PT Pertamina (Persero) ${yrs.join(' & ')}; Sustainalytics ESG Risk Rating Report ${dLong(A.date)} & ${dLong(B.date)}`);
 
-  // Cuplikan halaman SR (SR lama vs SR baru) untuk metrik utama.
   const oldY = yrs.length > 1 ? yrs[yrs.length - 2] : null, newY = yrs[yrs.length - 1];
   const needle = (it) => (it.def.special === 'fatalContractor' ? 'Jumlah Insiden pada Pekerja Tetap dan Kontraktor' : (it.rowText || it.def.label));
   const specFor = (y, page) => (sr.srHash(y) ? { hash: sr.srHash(y), needles: [needle(main)], pageHint: page, fullRow: true } : null);
-  const fakeA = { date: `SR ${oldY}` }, fakeB = { date: `SR ${newY}` };
   await srEvidenceSlide(pres, `Lampiran Data Pendukung dari SR – ${main.def.label}`, `${c.mei.name}: ${srSentence(main)}`,
     oldY && main.olderSr ? [specFor(oldY, main.olderSr.page), `SR ${oldY} · hal. ${main.olderSr.page}`] : null, [specFor(newY, main.page), `SR ${newY} · hal. ${main.page}`], onProgress);
 }
@@ -379,7 +381,6 @@ export async function buildSustainalyticsPpt(P, cmp, onProgress, sr) {
   }
   susCompareSlide(pres, A, B);
 
-  // Lampiran: satu slide per indikator berubah (indikator yang sama di beberapa MEI cukup sekali).
   const seen = new Set();
   for (const c of changes) {
     for (const ch of c.changed) {
@@ -411,7 +412,6 @@ function msciPair(P, cmp) {
 }
 
 function kiReasons(A, B, diff) {
-  // Kelompokkan perubahan per key issue (non-pillar) beserta penyebabnya.
   const out = [];
   const akis = new Map((A.keyIssues || []).map((k) => [k.name, k]));
   for (const k of B.keyIssues || []) {
@@ -432,6 +432,10 @@ function kiReasons(A, B, diff) {
   return out.sort((x, y) => Math.abs(y.d || 0) - Math.abs(x.d || 0));
 }
 function kidText(r) {
+  if (r.factor === 'struktur-baru') return `Item baru ditambahkan: ${r.item.replace(/ \(.*\)$/, '')} (${r.to ?? '–'})`;
+  if (r.factor === 'struktur-hapus') return `Item dikeluarkan dari model: ${r.item.replace(/ \(.*\)$/, '')} (sebelumnya ${r.from ?? '–'})`;
+  if (r.factor === 'bobot') return `Pergeseran bobot ${r.item.replace(/ \(Bobot %\)$/, '')}: ${r.from}% → ${r.to}%`;
+  if (r.factor === 'benchmark') return r.note || `Rentang skor industri bergeser (${r.from} → ${r.to})`;
   if (r.area === 'Metrik Tata Kelola') return `${r.to === 'Flag Removed' ? 'Flag' : r.to === 'Flag Added' ? 'Flag' : 'Skor'} ${r.item} ${r.to === 'Flag Removed' ? 'dihapus' : r.to === 'Flag Added' ? 'ditambahkan' : 'berubah'} (${r.delta > 0 ? '+' : ''}${en(r.delta, 2)})`;
   if (r.area === 'Deduksi') return `Deduction ${r.item} ${r.dir === 'better' ? 'membaik' : 'memburuk'} (${en(r.from, 2)} → ${en(r.to, 2)})`;
   if (r.area === 'Sub-indikator') return `${r.item}: ${en(r.from)} → ${en(r.to)}`;
@@ -472,7 +476,6 @@ function msciUpdateSlide(pres, A, B, reasons, ind) {
   }
   s.addTable(rows, tableBase({ x: 0.45, y: 1.95, w: 6.1, colW: [2.75, 0.65, 0.95, 0.95, 0.8], fontSize: 10, rowH: 0.24 }));
 
-  // Kartu WAKIS
   s.addShape(pres.shapes.ROUNDED_RECTANGLE, { x: 6.85, y: 1.12, w: 6.1, h: 0.9, fill: { color: 'FFFFFF' }, line: { color: '9FBCE0', width: 1 }, rectRadius: 0.06, shadow: { type: 'outer', color: '000000', opacity: 0.18, blur: 4, offset: 2, angle: 90 } });
   s.addText('WAKIS', { x: 7.0, y: 1.3, w: 0.95, h: 0.55, fontFace: FONT, fontSize: 14, bold: true, align: 'center', valign: 'middle', fill: { color: 'D9E7F5' }, margin: 0, isTextBox: true });
   s.addText([{ text: dLong(A.date), options: { bold: true, fontSize: 12, breakLine: true } }, { text: id(A.wakis), options: { bold: true, fontSize: 22 } }], { x: 8.05, y: 1.14, w: 1.7, h: 0.86, fontFace: FONT, align: 'center', valign: 'middle', margin: 0, isTextBox: true });
@@ -480,7 +483,6 @@ function msciUpdateSlide(pres, A, B, reasons, ind) {
   s.addText([{ text: dLong(B.date), options: { bold: true, fontSize: 12, breakLine: true } }, { text: id(B.wakis), options: { bold: true, fontSize: 22 } }], { x: 9.95, y: 1.14, w: 1.7, h: 0.86, fontFace: FONT, align: 'center', valign: 'middle', margin: 0, isTextBox: true });
   s.addText(Math.abs(dW) < 0.05 ? '(Tetap)' : `(${dW > 0 ? 'Naik' : 'Turun'} ${id(Math.abs(dW))})`, { x: 11.7, y: 1.3, w: 1.2, h: 0.55, fontFace: FONT, fontSize: 15, bold: true, color: Math.abs(dW) < 0.05 ? C.text : dW > 0 ? C.green : C.red, valign: 'middle', margin: 0, isTextBox: true });
 
-  // Kotak alasan per key issue
   let y = 2.15;
   for (const r of reasons) {
     const up = (r.d ?? 0) > 0 || (r.d == null && r.kids.some((k) => k.dir === 'better'));
@@ -513,14 +515,12 @@ export async function buildMsciPpt(P, cmp, ind, onProgress) {
   const reasons = kiReasons(A, B, diff);
   msciUpdateSlide(pres, A, B, reasons, ind);
 
-  // Lampiran: per key issue berubah; tiap rincian (deduksi/metrik/sub) disorot di halaman laporannya.
   let n = 0;
   for (const r of reasons) {
     const items = r.kids.length ? r.kids.slice(0, 3) : [null];
     for (const k of items) {
       if (n++ >= 8) break;
       const needle = k ? k.item.replace(/ \([^)]*\)$/, '') : `${r.name} Key Issue Score`;
-      // Sub-indikator dan skor tema ada di tabel drill-down; deduksi dan metrik di halaman tata kelola.
       const inDrill = !k || k.area === 'Sub-indikator';
       const spec = (snap) => ({ hash: snap.doc, needles: [needle], fullRow: true, from: 3, mustContain: inDrill ? 'As of prior rating action' : null });
       const cap = k ? `${r.name}: ${kidText(k)}` : `${r.name}: skor key issue ${en(r.a)} → ${en(r.b)}`;

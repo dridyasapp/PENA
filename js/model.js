@@ -10,10 +10,11 @@ export function susEditions(p) {
   return years(p.sus).map((y) => p.sus[y]);
 }
 
-/** Edisi Sustainalytics lengkap terbaru (punya tabel MEI). */
+/** Edisi Sustainalytics lengkap terbaru berdasarkan tanggal lastUpdate (bukan sekadar urutan tahun). */
 export function latestFullSus(p) {
-  const list = susEditions(p).filter((e) => e.meis && e.meis.length);
-  return list[list.length - 1] || null;
+  const list = susEditions(p).filter((e) => e && !e.summaryOnly && e.meis && e.meis.length);
+  if (!list.length) return null;
+  return list.sort((a, b) => (a.lastUpdate || `${a.editionYear}-01-01`).localeCompare(b.lastUpdate || `${b.editionYear}-01-01`)).pop();
 }
 
 /**
@@ -63,10 +64,26 @@ export function msciModel(p) {
   const checks = actions.map((a, i) => checkAction(a, actions[i - 1]));
   const latest = actions[actions.length - 1] || null;
   const prev = actions[actions.length - 2] || null;
-  const latestUpdate = updates.filter((u) => !latest || u.date >= latest.date).pop() || null;
+  const candidates = updates.filter((u) => !latest || u.date >= latest.date);
+  let latestUpdate = candidates[candidates.length - 1] || null;
+  if (latestUpdate && !(latestUpdate.keyIssues || []).length) {
+    const withKi = [...candidates].reverse().find((u) => (u.keyIssues || []).length);
+    if (withKi) {
+      latestUpdate = Object.assign({}, withKi, latestUpdate, {
+        keyIssues: withKi.keyIssues,
+        subIndicators: withKi.subIndicators,
+        keyIssuesFrom: withKi.date
+      });
+    }
+  }
   const conf = latestUpdate ? confirmedMsci(p, latestUpdate.keyIssues) : {};
   const ind = latestUpdate ? indication(latestUpdate, latest, Object.assign({}, p.overrides.msci || {}, conf)) : null;
-  if (ind) { const ov = p.overrides.msci || {}; ind.confirmed = conf; ind.hasConfirmed = Object.keys(conf).length > 0; ind.hasSim = Object.keys(ov).some((k) => ov[k] !== '' && ov[k] != null && !(k in conf)); }
+  if (ind) {
+    const ov = p.overrides.msci || {};
+    ind.confirmed = conf;
+    ind.hasConfirmed = Object.keys(conf).length > 0;
+    ind.hasSim = Object.keys(ov).some((k) => ov[k] !== '' && ov[k] != null && !(k in conf));
+  }
   const srYears = years(p.sr);
   const srNew = latest && latest.dataFY ? srYears.filter((y) => y > latest.dataFY).pop() : null;
   const srSignals = srNew ? msciSrSignals(p.sr[srNew]) : {};

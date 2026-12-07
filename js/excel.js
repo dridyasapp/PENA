@@ -1,4 +1,4 @@
-// js/excel.js — Ekspor Laporan Excel Lengkap (Ringkasan, Grafik Gap PNG, & Longlist Detail Tracker + PIC)
+// js/excel.js — Ekspor Laporan Excel Lengkap (Ringkasan, Grafik Gap PNG, Longlist Detail, & Log Perubahan Adaptif)
 import { gapList } from './model.js?v=2.4.10';
 import { changeLog } from './engine/snapshots.js?v=2.5.2';
 
@@ -143,35 +143,59 @@ export async function exportExcel(P, extra = {}) {
   ];
   wsGap.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
   wsGap.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F172A' } };
-  // Rekomendasi yang sudah disunting di aplikasi menggantikan rekomendasi bawaan.
   const edited = new Map();
   for (const x of susList.concat(msciList)) if (x.edited && x.action) { const k = `${x.provider}::${x.name}`; if (!edited.has(k)) edited.set(k, x.action); }
   gapList(P).forEach((g) => wsGap.addRow({ provider: g.provider, priority: g.priority, name: g.name, rec: edited.get(`${g.provider}::${g.name}`) || g.rec }));
 
-  // Log perubahan antar-laporan (pembaruan penuh dan parsial).
   const wsLog = wb.addWorksheet('Log Perubahan');
   wsLog.columns = [
     { header: 'Lembaga', key: 'provider', width: 16 },
     { header: 'Dari', key: 'from', width: 13 },
     { header: 'Ke', key: 'to', width: 13 },
-    { header: 'Jenis', key: 'kind', width: 10 },
+    { header: 'Jenis', key: 'kind', width: 11 },
+    { header: 'Faktor', key: 'factor', width: 22 },
     { header: 'Area', key: 'area', width: 18 },
-    { header: 'Item', key: 'item', width: 46 },
-    { header: 'Kelompok', key: 'group', width: 28 },
-    { header: 'Sebelum', key: 'a', width: 12 },
-    { header: 'Sesudah', key: 'b', width: 12 },
+    { header: 'Item', key: 'item', width: 42 },
+    { header: 'Kelompok', key: 'group', width: 26 },
+    { header: 'Sebelum', key: 'a', width: 14 },
+    { header: 'Sesudah', key: 'b', width: 14 },
     { header: 'Selisih', key: 'delta', width: 10 },
-    { header: 'Arah', key: 'dir', width: 11 }
+    { header: 'Arah', key: 'dir', width: 11 },
+    { header: 'Penjelasan / Faktor Perubahan', key: 'note', width: 54 }
   ];
   wsLog.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
   wsLog.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F172A' } };
   const DIR = { better: 'Membaik', worse: 'Memburuk', info: 'Berubah' };
+  const FACTOR = {
+    total: 'Skor Total',
+    kinerja: 'Kinerja Aktual',
+    exposure: 'Paparan (Exposure)',
+    'struktur-baru': 'Item Baru (Metodologi)',
+    'struktur-hapus': 'Item Dihapus (Metodologi)',
+    bobot: 'Pergeseran Bobot',
+    benchmark: 'Kalibrasi Industri',
+    insiden: 'Insiden / Kontroversi'
+  };
   for (const r of changeLog(P).reverse()) {
-    const row = wsLog.addRow({ provider: r.provider === 'msci' ? 'MSCI' : 'Sustainalytics', from: r.fromDate, to: r.toDate, kind: r.kind === 'partial' ? 'Parsial' : r.kind === 'legacy' ? 'Format lama' : 'Penuh', area: r.area, item: r.item, group: r.group || '', a: r.from, b: r.to, delta: r.delta, dir: DIR[r.dir] });
+    const row = wsLog.addRow({
+      provider: r.provider === 'msci' ? 'MSCI' : 'Sustainalytics',
+      from: r.fromDate,
+      to: r.toDate,
+      kind: r.kind === 'partial' ? 'Parsial' : r.kind === 'legacy' ? 'Format lama' : 'Penuh',
+      factor: FACTOR[r.factor] || 'Kinerja Aktual',
+      area: r.area,
+      item: r.item,
+      group: r.group || '',
+      a: r.from,
+      b: r.to,
+      delta: r.delta,
+      dir: DIR[r.dir] || 'Berubah',
+      note: r.note || ''
+    });
     if (r.dir !== 'info') row.getCell('dir').font = { color: { argb: r.dir === 'better' ? 'FF047857' : 'FFB91C1C' }, bold: true };
   }
   wsLog.views = [{ state: 'frozen', ySplit: 1 }];
-  wsLog.autoFilter = { from: 'A1', to: 'K1' };
+  wsLog.autoFilter = { from: 'A1', to: 'M1' };
 
   const buf = await wb.xlsx.writeBuffer();
   const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });

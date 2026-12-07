@@ -19,6 +19,8 @@ export function emptyProject() {
     events: [],          // { id, year, provider, text, source }
     overrides: { sus: {}, msci: {} },
     projections: { sus: {}, msci: {} },
+    snapshots: [],
+    actionTracker: {},
     updatedAt: null
   };
 }
@@ -82,8 +84,21 @@ export function saveProject(p) {
     localStorage.setItem(KEY, JSON.stringify(p));
     return true;
   } catch (e) {
-    console.warn('Gagal menyimpan', e);
-    return false;
+    // Jika localStorage penuh karena banyak laporan, ringkas teks panjang di snapshot lama agar tidak gagal simpan
+    try {
+      for (const s of p.snapshots || []) {
+        for (const m of s.meis || []) {
+          for (const i of m.indicators || []) {
+            delete i.description;
+          }
+        }
+      }
+      localStorage.setItem(KEY, JSON.stringify(p));
+      return true;
+    } catch (e2) {
+      console.error('Kapasitas penyimpanan browser penuh:', e2);
+      return false;
+    }
   }
 }
 
