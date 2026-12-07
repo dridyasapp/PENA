@@ -17,8 +17,12 @@ function compactSus(r) {
     dataFY: r.dataFY ?? null,
     rank: r.rank || null,
     exposureMetrics: r.exposureMetrics || [],
+    overall: r.overall || null,
+    peers: (r.peers || []).map((x) => ({ name: x.name, exposure: x.exposure, management: x.management, risk: x.risk, self: !!x.self })),
     meis: (r.meis || []).map((m) => ({
       name: m.name, exposure: m.exposure, management: m.management, unmanaged: m.unmanaged, unmanagedCat: m.unmanagedCat || null, contribution: m.contribution ?? null, page: m.page ?? null,
+      beta: m.beta ?? null, mrf: m.mrf ?? null, unmanageable: m.unmanageable ?? null, gap: m.gap ?? null, subExposure: m.subExposure ?? null,
+      peers: (m.peers || []).map((x) => ({ name: x.name, exposure: x.exposure, management: x.management, risk: x.risk, self: !!x.self })),
       indicators: (m.indicators || []).map((i) => ({ code: i.code || '', name: i.name, raw: i.raw, weight: i.weight, reason: i.reason || '', fy: i.fy ?? null, source: i.source || null, metrics: i.metrics || [], detailPage: i.detailPage ?? null })),
       events: (m.riskEvents || []).filter((e) => e.category && e.category !== 'None').map((e) => ({ name: e.name, category: e.category }))
     }))
@@ -28,7 +32,8 @@ function compactSus(r) {
 function compactMsci(col, r, withSubsIdx) {
   return {
     letter: col.letter ?? null, ias: col.ias ?? null, wakis: col.wakis ?? null, min: col.min ?? null, max: col.max ?? null,
-    keyIssues: (col.keyIssues || []).map((k) => ({ name: k.name, score: k.score, weight: k.weight ?? null })),
+    keyIssues: (col.keyIssues || []).map((k) => ({ name: k.name, score: k.score, weight: k.weight ?? null, exposure: k.exposure ?? null, bsExposure: k.bsExposure ?? null, geoExposure: k.geoExposure ?? null, management: k.management ?? null, industryAvg: k.industryAvg ?? null, quartile: k.quartile ?? null })),
+    peers: withSubsIdx ? (r.peers || []) : null,
     subs: (col.subIndicators || []).map((s) => ({ keyIssue: s.keyIssue, theme: s.theme || null, name: s.name, score: s.score ?? null, deduction: s.deduction ?? null })),
     controversies: withSubsIdx ? (r.controversies || []).map((c) => ({ headline: c.headline, assessment: c.assessment })) : null,
     metricChanges: withSubsIdx ? (r.metricChanges || []) : null,
@@ -178,6 +183,11 @@ export function diffSnapshots(a, b) {
     push(out, 'Skor', 'Kategori risiko', a.category, b.category);
     push(out, 'Skor', 'Exposure', a.exposure, b.exposure, { lowerBetter: true });
     push(out, 'Skor', 'Management', a.management, b.management);
+    // Dekomposisi: ESG Risk Score = risiko yang tidak dapat dikelola + celah manajemen.
+    if (a.overall && b.overall) {
+      push(out, 'Skor', 'Risiko tidak dapat dikelola', a.overall.unmanageable, b.overall.unmanageable, { lowerBetter: true });
+      push(out, 'Skor', 'Celah manajemen', a.overall.gap, b.overall.gap, { lowerBetter: true });
+    }
     const am = new Map((a.meis || []).map((m) => [m.name, m]));
     for (const m of b.meis || []) {
       const p = am.get(m.name);
@@ -206,7 +216,14 @@ export function diffSnapshots(a, b) {
     push(out, 'Rating', 'Industry-Adjusted Score', a.ias, b.ias);
     push(out, 'Rating', 'WAKIS', a.wakis, b.wakis);
     const ak = new Map((a.keyIssues || []).map((k) => [k.name, k]));
-    for (const k of b.keyIssues || []) push(out, 'Key Issue', k.name, (ak.get(k.name) || {}).score, k.score, { group: k.name.replace(/ Pillar$/, '') });
+    for (const k of b.keyIssues || []) {
+      const p = ak.get(k.name) || {};
+      push(out, 'Key Issue', k.name, p.score, k.score, { group: k.name.replace(/ Pillar$/, '') });
+      if (!/Pillar$/.test(k.name)) {
+        if (p.exposure != null && k.exposure != null) push(out, 'Key Issue', `${k.name} · Exposure`, p.exposure, k.exposure, { lowerBetter: true, group: k.name });
+        if (p.management != null && k.management != null) push(out, 'Key Issue', `${k.name} · Management`, p.management, k.management, { group: k.name });
+      }
+    }
     const key = (s) => `${s.keyIssue}::${s.name}`;
     const as = new Map((a.subs || []).map((s) => [key(s), s]));
     for (const s of b.subs || []) {
