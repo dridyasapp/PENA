@@ -447,3 +447,24 @@ span.snap-dot.is-b { background: #EEF2FF; }
 .i-sim .conf-v { font-size: 11.5px; }
 .cmp-pick { margin: 6px 0 10px; }
 .cmp-pick select { max-width: 360px; }
+/* v2.5 kolom Data FY */
+.ihead, .irow { grid-template-columns: minmax(150px, 1.2fr) 104px 48px minmax(170px, 1.25fr) minmax(170px, 1.5fr) minmax(170px, 1.5fr) 64px 88px 84px; }
+.itbl { min-width: 1240px; }
+.i-fy { font-size: 11.5px; line-height: 1.4; display: flex; flex-direction: column; gap: 2px; }
+.fy-chip { align-self: flex-start; font-size: 11px; font-weight: 700; color: #1E3A8A; background: #E0E7FF; border-radius: 4px; padding: 0 6px; margin-bottom: 2px; }
+.fy-l { display: flex; gap: 6px; align-items: baseline; }
+.fy-l .k { flex: 0 0 auto; min-width: 54px; color: var(--text-3); font-size: 11px; }
+.fy-l.hit { color: #166534; font-weight: 600; }
+.fy-sub { margin-top: 3px; font-size: 10.5px; font-weight: 700; color: var(--text-2); text-transform: uppercase; letter-spacing: .03em; }
+.fy-next { margin-top: 2px; font-size: 11px; color: var(--text-3); font-style: italic; }
+/* v2.5.1 panel Risk Exposure */
+.ex-panel { margin: 10px 0 14px; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: #FBFCFE; }
+.ex-panel summary { cursor: pointer; display: flex; align-items: center; gap: 8px; }
+.ex-lead { margin: 8px 0 2px; font-size: 13px; }
+.ex-tbl { width: 100%; min-width: 640px; border-collapse: collapse; font-size: 12.5px; margin-top: 8px; }
+.ex-tbl th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .03em; color: var(--text-3); padding: 6px 8px; border-bottom: 1px solid var(--line); }
+.ex-tbl td { padding: 6px 8px; border-bottom: 1px solid #EEF2F7; white-space: nowrap; }
+.ex-tbl td:first-child { white-space: normal; font-weight: 600; }
+.ex-d { font-size: 11.5px; font-weight: 700; }
+.ex-d.bad, .ex-lead .bad { color: var(--bad); } .ex-d.good, .ex-lead .good { color: var(--good); }
+.q-dots { color: #1D4ED8; letter-spacing: 1px; }
