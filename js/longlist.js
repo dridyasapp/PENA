@@ -443,7 +443,7 @@ function renderSusTable(P, list) {
     const tier = rawPct >= 75 ? 'high' : rawPct >= 40 ? 'mid' : 'low';
     return `<div class="trow ll-sus">
       <span><span class="pill ${ASPECT_BADGE[g.aspect]}">${esc(g.aspect)}</span>${g.aspectEdited ? '<span class="edited-tag">edit</span>' : ''}</span>
-      <span><button type="button" class="linkbtn b" data-act="open-ind-detail" data-v="${esc(g.id)}">${esc(g.code !== '–' ? `${g.code} · ` : '')}${esc(g.name)}</button><br><span class="muted small">${esc(g.group)} · <b>${g.fy ? `FY${g.fy}` : '–'}</b> (${esc(g.dataSource || 'Sustainalytics')})${g.pic ? ` · PIC: <b>${esc(g.pic)}</b>` : ''}</span></span>
+      <div class="i-name"><button type="button" class="linkbtn b" data-act="open-ind-detail" data-v="${esc(g.id)}">${esc(g.name)}</button><div class="i-meta">${[g.code !== '–' ? g.code : null, g.group, g.fy ? `FY${g.fy}` : null, g.dataSource, g.pic ? `PIC: ${g.pic}` : null].filter(Boolean).map(esc).join(' · ')}</div></div>
       <div class="score-cell">
         <div class="score-top"><span class="num b">${g.raw}</span>${g.confirmed != null ? ` <span class="conf-v" title="Skor setelah tindak lanjut">→ ${g.confirmed} ✓</span>` : ''}<span class="muted small">${g.weight != null ? `(${g.weight}%)` : ''}</span></div>
         <div class="bar-track"><div class="bar-fill ${tier}" style="width:${rawPct}%"></div></div>
@@ -475,7 +475,7 @@ function renderMsciTable(P, list) {
 
     return `<div class="trow ll-msci">
       <span><span class="pill ${ASPECT_BADGE[g.aspect]}">${esc(g.aspect)}</span>${g.aspectEdited ? '<span class="edited-tag">edit</span>' : ''}</span>
-      <span><button type="button" class="linkbtn b" data-act="open-ind-detail" data-v="${esc(g.id)}">${esc(g.name)}</button><br><span class="muted small">${esc(g.group)} · <b>${g.fy ? `FY${g.fy}` : '–'}</b> (${esc(g.dataSource || 'MSCI')})${g.weight != null ? ` · Bobot ${fmtNum(g.weight, 0)}%` : ''}${g.pic ? ` · PIC: <b>${esc(g.pic)}</b>` : ''}</span></span>
+      <div class="i-name"><button type="button" class="linkbtn b" data-act="open-ind-detail" data-v="${esc(g.id)}">${esc(g.name)}</button><div class="i-meta">${[g.group, g.fy ? `FY${g.fy}` : null, g.dataSource, g.weight != null ? `Bobot ${fmtNum(g.weight, 0)}%` : null, g.pic ? `PIC: ${g.pic}` : null].filter(Boolean).map(esc).join(' · ')}</div></div>
       <div class="peer-box">
         ${scoreMain}
         ${peerBadge}

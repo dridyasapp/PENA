@@ -485,26 +485,44 @@ function srBox(s, m) {
   const prevSnap = s.chg && s.hist ? s.hist.find((x) => x.date === s.chg.date) : null;
   const toSnap = s.chg ? s.chg.to : (s.hist || [])[s.hist.length - 1];
   const cmpLabel = prevSnap && toSnap
-    ? `Periode laporan rating: <b>${fmtDate(prevSnap.date)}</b> (basis FY${prevSnap.dataFY ?? '–'}) → <b>${fmtDate(toSnap.date)}</b> (basis FY${toSnap.dataFY ?? '–'})`
-    : toSnap ? `Basis laporan rating: <b>${fmtDate(toSnap.date)}</b> (FY${toSnap.dataFY ?? '–'})` : '';
+    ? `${fmtDate(prevSnap.date)} (FY${prevSnap.dataFY ?? '–'}) → ${fmtDate(toSnap.date)} (FY${toSnap.dataFY ?? '–'})`
+    : toSnap ? `${fmtDate(toSnap.date)} (FY${toSnap.dataFY ?? '–'})` : '';
   const years = [...new Set(rows.flatMap(({ it }) => Object.keys(it.series).map(Number)))].sort((a, b) => a - b).slice(-4);
+  const notes = [];
   const body = rows.map(({ it, match }) => {
     const rsBy = Object.fromEntries(it.restated.map((r) => [r.year, r]));
+    const hasRs = it.restated.length && it.restated[0].note;
+    if (hasRs && !notes.some((n) => n.text === it.restated[0].note)) {
+      notes.push({ idx: notes.length + 1, srYear: it.srYear, text: it.restated[0].note });
+    }
+    const noteRef = hasRs ? notes.find((n) => n.text === it.restated[0].note) : null;
     const yc = years.map((y) => {
       const v = it.series[y], r = rsBy[y];
-      return `<td class="num">${v == null ? '<span class="muted">–</span>' : `<b>${fmtN(v)}</b>`}${r ? `<div class="sr-rs" title="Disajikan kembali di SR ${it.srYear}">semula ${fmtN(r.old)} <b>${fmtPct(r.pct)}</b></div>` : ''}</td>`;
+      return `<td class="num">${v == null ? '<span class="muted">–</span>' : `<b>${fmtN(v)}</b>`}${r ? `<div class="sr-rs" title="Disajikan kembali di SR ${it.srYear}">semula ${fmtN(r.old)} (${fmtPct(r.pct)})</div>` : ''}</td>`;
     }).join('');
     const mult = it.prev && it.prev.value ? it.latest.value / it.prev.value : null;
     const worse = (it.yoyAbs > 0) === !!it.def.lowerBetter;
-    const yoy = it.prev ? `<b class="${it.yoyAbs === 0 ? '' : worse ? 'bad' : 'good'}">${it.yoyPct != null ? fmtPct(it.yoyPct) : `${it.yoyAbs > 0 ? '+' : ''}${fmtN(it.yoyAbs)}`}</b>${mult && mult >= 1.9 ? ` <span class="muted">×${mult.toFixed(1).replace('.', ',')}</span>` : ''}<div class="muted">${it.prev.year}→${it.latest.year}</div>${it.sum3 != null ? `<div class="muted">3 tahun: ${it.sum3}</div>` : ''}` : '<span class="muted">–</span>';
-    const st = !match ? '<span class="muted">Tidak ada perubahan angka di periode pembanding ini</span>'
-      : `<div class="small">${esc(match.src)}: <b>${esc(String(match.from ?? '–'))}</b> → <b>${esc(String(match.to))}</b></div><div class="${match.ok ? 'good' : match.ok === false ? 'warn-t' : 'muted'}">${match.ok ? '✓' : match.ok === false ? '⚠' : 'ℹ'} ${esc(match.text || match.short || '')}</div>`;
-    const note = it.restated.length && it.restated[0].note ? `<tr class="sr-note"><td colspan="${years.length + 3}">Catatan penyajian kembali SR ${it.srYear}: ${esc(it.restated[0].note)}</td></tr>` : '';
-    return `<tr><td><b>${esc(it.def.label)}</b><div class="muted">${it.def.unit ? `${esc(it.def.unit)} · ` : ''}SR ${it.srYear} hal. ${it.page}</div></td>${yc}<td>${yoy}</td><td>${st}</td></tr>${note}`;
+    const yoy = it.prev ? `<b class="${it.yoyAbs === 0 ? '' : worse ? 'bad' : 'good'}">${it.yoyPct != null ? fmtPct(it.yoyPct) : `${it.yoyAbs > 0 ? '+' : ''}${fmtN(it.yoyAbs)}`}</b>${mult && mult >= 1.9 ? ` <span class="muted">×${mult.toFixed(1).replace('.', ',')}</span>` : ''}<div class="muted">${it.prev.year}→${it.latest.year}</div>${it.sum3 != null ? `<div class="muted">3 thn: ${it.sum3}</div>` : ''}` : '<span class="muted">–</span>';
+    const st = !match ? '<span class="muted">Tetap di periode ini</span>'
+      : `<div>${esc(match.src)}: <b>${esc(String(match.from ?? '–'))}</b> → <b>${esc(String(match.to))}</b></div><div class="${match.ok ? 'good' : match.ok === false ? 'warn-t' : 'muted'}">${match.ok ? '✓' : match.ok === false ? '⚠' : 'ℹ'} ${esc(match.text || match.short || '')}</div>`;
+    return `<tr>
+      <td><b>${esc(it.def.label)}</b>${noteRef ? `<sup class="muted"> [${noteRef.idx}]</sup>` : ''}<div class="muted">${[it.def.unit, `SR ${it.srYear} hal. ${it.page}`].filter(Boolean).map(esc).join(' · ')}</div></td>
+      ${yc}
+      <td class="num">${yoy}</td>
+      <td>${st}</td>
+    </tr>`;
   }).join('');
-  return `<div class="sr-ev"><div class="sr-ev-head" style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px"><div><b>Data Pendukung Sustainability Report (SR ${yrs.join(' & ')})</b> ${helpBtn('sr-bukti')}</div><span class="muted small">${cmpLabel}</span></div>
-    <div class="scroll"><table class="sr-tbl"><thead><tr><th>Metrik</th>${years.map((y) => `<th class="num">${y}</th>`).join('')}<th>Perubahan SR</th><th>Kesesuaian dengan Lembaga Rating</th></tr></thead><tbody>${body}</tbody></table></div>
-    <div class="muted small sr-leg">Angka per tahun dari SR terbaru. <span class="sr-rs">semula …</span> = data tahun itu disajikan kembali (berbeda dari SR sebelumnya).</div></div>`;
+  const footnoteHtml = notes.length
+    ? `<div class="sr-footnotes">${notes.map((n) => `<span><b>[${n.idx}]</b> Penyajian kembali SR ${n.srYear}: ${esc(n.text)}</span>`).join(' · ')}</div>`
+    : '';
+  return `<div class="sr-ev">
+    <div class="sr-ev-head">
+      <div><b>Data Pendukung Sustainability Report (SR ${yrs.join(' & ')})</b> ${helpBtn('sr-bukti')}</div>
+      ${cmpLabel ? `<span class="muted small">Pembanding: <b>${cmpLabel}</b></span>` : ''}
+    </div>
+    <div class="scroll"><table class="sr-tbl"><thead><tr><th>Metrik</th>${years.map((y) => `<th class="num">${y}</th>`).join('')}<th class="num">Perubahan SR</th><th>Kesesuaian Lembaga Rating</th></tr></thead><tbody>${body}</tbody></table></div>
+    ${footnoteHtml}
+  </div>`;
 }
 
 function indHistoryText(s, m, i) {
@@ -576,7 +594,11 @@ function meiDetail(m, s) {
       : tr.score != null && tr.score !== '' ? `<span class="conf-v old" title="Skor tindak lanjut sudah termuat di laporan rating">Tercermin</span>`
       : `<label class="sim"><span class="sr-only">Simulasi ${esc(i.name)}</span><input type="number" min="0" max="100" step="5" placeholder="${i.raw}" value="${i.override ?? ''}" data-bind="ov-sus" data-key="${esc(i.key)}"></label>`;
     return `<div class="irow">
-      <div class="i-name"><b>${esc(i.name)}</b>${i.code ? `<span class="muted">${esc(i.code)}</span>` : ''}${(i.fy || i.source || s.latest?.dataFY) ? `<div class="muted small" style="margin-top:2px">Sumber: <b>${i.fy ? `FY${i.fy}` : s.latest?.dataFY ? `FY${s.latest.dataFY}` : '–'}</b>${i.source ? ` · ${esc(i.source)}` : ' · Sustainalytics Assessment'}</div>` : ''}${indHistory(s, m, i)}</div>
+      <div class="i-name">
+        <b>${esc(i.name)}</b>
+        <div class="i-meta">${[i.code, (i.fy || s.latest?.dataFY) ? `FY${i.fy || s.latest.dataFY}` : null, i.source].filter(Boolean).map(esc).join(' · ')}</div>
+        ${indHistory(s, m, i)}
+      </div>
       <div class="i-score"${hist ? ` title="${esc(hist)}"` : ''}>
         <div class="i-score-top"><span class="num b">${i.raw}</span><span class="score-tag ${tier[0]}">${tier[1]}</span></div>
         <div class="bar-track"><div class="bar-fill ${tier[0]}" style="width:${rawPct}%"></div></div>
@@ -926,8 +948,9 @@ function msciDetail(k, L, base, cmpA, cmpB) {
         const valTxt = sr.deduction != null
           ? `<span class="bad b">${sr.deduction.toFixed(2)}</span>`
           : sr.score != null ? `<b>${fmtNum(sr.score)}</b>${sr.delta && Math.abs(sr.delta) >= 0.05 ? ` <span class="small ${sr.delta > 0 ? 'good' : 'bad'}">${sr.delta > 0 ? '▲' : '▼'} ${signed(sr.delta)}${sr.prevScore != null ? ` (dari ${fmtNum(sr.prevScore)})` : ''}</span>` : ''}${sr.weight != null ? `<div class="muted small">bobot ${fmtNum(sr.weight)}%</div>` : ''}` : '<span class="muted small">–</span>';
+        const fyTxt = sr.fy ? `FY${sr.fy}` : base.dataFY ? `FY${base.dataFY}` : L.dataFY ? `FY${L.dataFY}` : '';
         return `<div class="irow" style="${cols}">
-          <div><div class="b">${esc(sr.name)}</div><div class="muted small" style="margin-top:2px">Sumber: <b>${sr.fy ? `FY${sr.fy}` : base.dataFY ? `FY${base.dataFY}` : L.dataFY ? `FY${L.dataFY}` : '–'}</b> · ${esc(sr.source || 'MSCI ESG Rating Report')}</div></div>
+          <div class="i-name"><b>${esc(sr.name)}</b><div class="i-meta">${[fyTxt, sr.source].filter(Boolean).map(esc).join(' · ')}</div></div>
           <span class="small muted">${esc(sr.group)}</span>
           <span class="num small">${valTxt}</span>
           <span class="m small">${esc(sr.note || '–')}</span>
