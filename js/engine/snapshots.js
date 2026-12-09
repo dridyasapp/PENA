@@ -46,10 +46,10 @@ function compactMsci(col, r, withSubsIdx) {
     letter: col.letter ?? null, ias: col.ias ?? null, wakis: col.wakis ?? null, min: col.min ?? null, max: col.max ?? null,
     keyIssues: (col.keyIssues || []).map((k) => ({ name: k.name, score: k.score, weight: k.weight ?? null, exposure: k.exposure ?? null, bsExposure: k.bsExposure ?? null, geoExposure: k.geoExposure ?? null, management: k.management ?? null, industryAvg: k.industryAvg ?? null, quartile: k.quartile ?? null })),
     peers: withSubsIdx ? (r.peers || []) : null,
-    subs: (col.subIndicators || []).map((s) => ({ keyIssue: s.keyIssue, theme: s.theme || null, name: s.name, score: s.score ?? null, deduction: s.deduction ?? null, fy: s.fy ?? r.dataFY ?? null, source: s.source || (r.lastDataUpdate ? `MSCI Data Update ${r.lastDataUpdate}` : 'MSCI ESG Ratings Report'), note: s.note || '' })),
+    subs: (col.subIndicators || []).map((s) => ({ keyIssue: s.keyIssue, theme: s.theme || null, name: s.name, score: s.score ?? null, deduction: s.deduction ?? null, note: s.note || '' })),
     controversies: withSubsIdx ? (r.controversies || []).map((c) => ({ headline: c.headline, assessment: c.assessment })) : null,
     metricChanges: withSubsIdx ? (r.metricChanges || []) : null,
-    dataFY: r.dataFY ?? null, lastDataUpdate: r.lastDataUpdate || null
+    dataFY: withSubsIdx ? (r.dataFY ?? null) : null
   };
 }
 
